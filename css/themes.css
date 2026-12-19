@@ -31,18 +31,9 @@
     linear-gradient(#020309, #04050b);
   clip-path: polygon(0 55%, 4% 55%, 4% 30%, 9% 30%, 9% 62%, 13% 62%, 13% 18%, 15% 18%, 15% 8%, 17% 8%, 17% 18%, 19% 18%, 19% 48%, 25% 48%, 25% 35%, 31% 35%, 31% 70%, 36% 70%, 36% 42%, 40% 42%, 40% 25%, 46% 25%, 46% 58%, 52% 58%, 52% 38%, 55% 38%, 55% 4%, 57% 4%, 57% 38%, 60% 38%, 60% 64%, 66% 64%, 66% 28%, 72% 28%, 72% 50%, 77% 50%, 77% 20%, 81% 20%, 81% 45%, 86% 45%, 86% 60%, 91% 60%, 91% 33%, 96% 33%, 96% 52%, 100% 52%, 100% 100%, 0 100%);
 }
-/* Neon signs with their glow, plus sparse rain. */
+/* Sparse rain. */
 [data-theme="neon"] > .theme-bg > .fx-b {
-  background:
-    linear-gradient(#ff3d7f, #ff3d7f) 95% 20% / 3px 92px no-repeat,
-    linear-gradient(#ff3d7f, #ff3d7f) 93.6% 23% / 3px 54px no-repeat,
-    radial-gradient(60px 120px at 94.5% 24%, rgba(255, 42, 109, 0.28), transparent 70%),
-    linear-gradient(#41e8f5, #41e8f5) 3.5% 42% / 2px 130px no-repeat,
-    radial-gradient(40px 140px at 3.6% 44%, rgba(63, 230, 242, 0.22), transparent 70%),
-    linear-gradient(#ffaa44, #ffaa44) 11% 11% / 52px 2px no-repeat,
-    linear-gradient(#ffaa44, #ffaa44) 11% calc(11% + 8px) / 34px 2px no-repeat,
-    radial-gradient(90px 40px at 11.5% 12%, rgba(255, 160, 60, 0.22), transparent 70%),
-    radial-gradient(1px 24px at 50% 50%, rgba(150, 200, 255, 0.16), transparent) 0 0 / 173px 270px;
+  background: radial-gradient(1px 24px at 50% 50%, rgba(150, 200, 255, 0.16), transparent) 0 0 / 173px 270px;
   opacity: 0.8;
 }
 [data-theme="neon"] .bc-chapter h1, [data-theme="neon"] .bc-chapter h2, [data-theme="neon"] .bc-chapter h3 {

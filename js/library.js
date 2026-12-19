@@ -1,6 +1,6 @@
 'use strict';
 
-// Home screen: books in several layouts; tap to open, drag to reorder, long-press or right-click for a book menu.
+// Home screen: books in several layouts; tap to open, drag to move, long-press or right-click for a book menu.
 BC.Library = (function () {
   const h = BC.h;
   const S = BC.settings;
@@ -14,6 +14,7 @@ BC.Library = (function () {
   ];
   const SIZES = [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']];
   const LONG_PRESS_MS = 380;
+  const ROW_VIEWS = { shelves: 1, spines: 1, stacks: 1 };
 
   let libEl, shelvesEl, emptyEl, backdropEl;
   let books = [];
@@ -30,6 +31,7 @@ BC.Library = (function () {
   let slideRaf = 0;
   let lastSwapAt = 0;
   let wheelAt = 0;
+  let lastArrange = null;
 
   function init() {
     libEl = document.getElementById('library');
@@ -108,7 +110,6 @@ BC.Library = (function () {
   function currentKey() { return mode() + '|' + size() + '|' + width(); }
   function hue(b) { return parseInt(BC.hash(b.title), 16) % 360; }
   function jitter(b, n) { return parseInt(BC.hash(b.id + n), 16) % 1000 / 1000; }
-  function chunk(list, n) { const out = []; for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n)); return out; }
   function shelf(kids) { return h('div', { class: 'shelf' }, kids); }
 
   function measureHead() {
@@ -121,16 +122,7 @@ BC.Library = (function () {
     shelvesEl.className = 'view-' + m + ' size-' + size();
     measureHead();
     layoutKey = currentKey();
-    const w = width();
-    let kids;
-    if (m === 'shelves') {
-      const per = coversPerShelf(w);
-      shelvesEl.style.setProperty('--per', per);
-      kids = chunk(books, per).map(row => shelf(row.map(node)));
-    }
-    else if (m === 'spines') kids = packSpines(w);
-    else if (m === 'stacks') kids = packStacks(w);
-    else kids = books.map(node);
+    const kids = isRows() ? renderRows() : books.map(node);
     shelvesEl.replaceChildren(...kids);
     emptyEl.hidden = books.length > 0;
     const live = new Set(books.map(b => b.id));
@@ -172,27 +164,122 @@ BC.Library = (function () {
     };
   }
 
-  function packSpines(w) {
-    const inner = w - 12;
-    const rows = [];
-    let row = [], used = 0;
-    for (const b of books) {
-      const d = spineDims(b);
-      if (row.length && used + d.width > inner) { rows.push(row); row = []; used = 0; }
-      row.push(node(b));
-      used += d.width + 3;
-    }
-    if (row.length) rows.push(row);
-    return rows.map(shelf);
-  }
+  // Shelf views: each book keeps its own shelf and spot, stored per view in book.place.
 
-  function packStacks(w) {
-    const perPile = { s: 8, m: 6, l: 4 }[size()];
+  function isRows() { return mode() in ROW_VIEWS; }
+
+  // Spots per shelf, spots a book takes up, books per spot, and the shelf's column template.
+  function grid() {
+    const w = width();
+    const m = mode();
+    const inner = w - 12;
+    if (m === 'shelves') {
+      const per = coversPerShelf(w);
+      const gap = phone() ? 10 : 22;
+      const cell = (inner - gap * (per - 1)) / per;
+      return { cols: per, cap: 1, span: () => 1, pitch: cell + gap, template: 'repeat(' + per + ', minmax(0, 1fr))', rowH: Math.round(cell * 1.5) };
+    }
+    if (m === 'spines') {
+      const unit = 6;
+      const cols = Math.floor(inner / unit);
+      const base = (phone() ? { s: 120, m: 160, l: 220 } : { s: 160, m: 220, l: 300 })[size()];
+      return { cols, cap: 1, unit, span: b => Math.min(cols, Math.ceil((spineDims(b).width + 3) / unit)), pitch: unit, template: 'repeat(' + cols + ', ' + unit + 'px)', rowH: base };
+    }
+    const cap = { s: 8, m: 6, l: 4 }[size()];
     const gap = phone() ? 18 : 34;
     const bar = stackBarWidth(w);
-    const pilesPerShelf = Math.max(1, Math.floor((w - 12 + gap) / (bar + 16 + gap)));
-    const piles = chunk(books, perPile).map(group => h('div', { class: 'pile' }, group.map(node)));
-    return chunk(piles, pilesPerShelf).map(shelf);
+    const cols = Math.max(1, Math.floor((inner + gap) / (bar + 16 + gap)));
+    return { cols, cap, span: () => 1, pitch: (inner + gap) / cols, template: 'repeat(' + cols + ', minmax(0, 1fr))', rowH: Math.round(bar * 0.3) };
+  }
+
+  // Works out where every book sits; a book being dragged gets its target spot first.
+  function arrange(g, drag) {
+    const m = mode();
+    const key = (r, c) => r * 100000 + c;
+    const used = new Map();
+    const fits = (r, c, n) => {
+      if (c < 0 || c + n > g.cols) return false;
+      for (let k = 0; k < n; k++) if ((used.get(key(r, c + k)) || 0) >= g.cap) return false;
+      return true;
+    };
+    const take = (r, c, n) => { for (let k = 0; k < n; k++) used.set(key(r, c + k), (used.get(key(r, c + k)) || 0) + 1); };
+    const out = new Map();
+    const place = (b, r, c, l) => {
+      const n = g.span(b);
+      c = Math.max(0, Math.min(c, g.cols - n));
+      while (!fits(r, c, n)) { if (++c + n > g.cols) { r++; c = 0; } }
+      take(r, c, n);
+      out.set(b.id, { r, c, n, l });
+    };
+    const saved = [], unsaved = [];
+    let dragged = null;
+    books.forEach((b, i) => {
+      if (drag && b.id === drag.id) dragged = b;
+      else if (b.place && b.place[m]) saved.push({ b, p: b.place[m], i });
+      else unsaved.push(b);
+    });
+    if (dragged) {
+      place(dragged, drag.r, drag.c, drag.l - 0.5);
+      // A single-book spot that was taken swaps: its book goes where the dragged book came from.
+      const t = out.get(dragged.id);
+      const from = dragged.place && dragged.place[m];
+      if (g.cap === 1 && from) {
+        for (const x of saved) {
+          if (x.p[0] !== t.r) continue;
+          const n = g.span(x.b);
+          if (x.p[1] < t.c + t.n && x.p[1] + n > t.c) x.p = [from[0], from[1], 0];
+        }
+      }
+    }
+    saved.sort((x, y) => x.p[0] - y.p[0] || x.p[1] - y.p[1] || (x.p[2] || 0) - (y.p[2] || 0) || x.i - y.i);
+    for (const { b, p } of saved) place(b, p[0], p[1], p[2] || 0);
+    let er = 0, ec = 0;
+    for (const v of out.values()) {
+      const end = g.cap > 1 ? v.c : v.c + v.n;
+      if (v.r > er || (v.r === er && end > ec)) { er = v.r; ec = end; }
+    }
+    for (const b of unsaved) { place(b, er, ec, 99); const v = out.get(b.id); er = v.r; ec = g.cap > 1 ? v.c : v.c + v.n; }
+    // Number the books in each pile from the top.
+    const piles = new Map();
+    for (const [id, v] of out) { const k = key(v.r, v.c); if (!piles.has(k)) piles.set(k, []); piles.get(k).push([id, v]); }
+    for (const list of piles.values()) list.sort((x, y) => x[1].l - y[1].l).forEach(([, v], i) => { v.l = i; });
+    return out;
+  }
+
+  function renderRows() {
+    const g = grid();
+    const drag = press && press.started ? press.target : null;
+    const pos = arrange(g, drag);
+    shelvesEl.style.setProperty('--cols', g.template);
+    shelvesEl.style.setProperty('--row-h', g.rowH + 'px');
+    if (mode() === 'shelves') shelvesEl.style.setProperty('--per', g.cols);
+    // While dragging, one spare shelf sits below the last shelf that holds another book.
+    let rows = 0;
+    for (const [id, v] of pos) if (!drag || id !== drag.id) rows = Math.max(rows, v.r + 1);
+    if (press && press.started) rows++;
+    for (const v of pos.values()) rows = Math.max(rows, v.r + 1);
+    const shelves = Array.from({ length: Math.max(1, rows) }, () => shelf([]));
+    const piles = new Map();
+    for (const b of books) {
+      const v = pos.get(b.id);
+      const n = node(b);
+      if (mode() === 'stacks') {
+        const k = v.r + ',' + v.c;
+        if (!piles.has(k)) {
+          const pile = h('div', { class: 'pile', style: 'grid-column:' + (v.c + 1) });
+          piles.set(k, { pile, list: [] });
+          shelves[v.r].append(pile);
+        }
+        piles.get(k).list.push([v.l, n]);
+      } else {
+        n.style.gridColumn = (v.c + 1) + ' / span ' + v.n;
+        n.style.gridRow = '1';
+        shelves[v.r].append(n);
+      }
+    }
+    for (const { pile, list } of piles.values()) pile.append(...list.sort((x, y) => x[0] - y[0]).map(x => x[1]));
+    lastArrange = { g, pos };
+    return shelves;
   }
 
   // Book elements, cached per view mode.
@@ -454,6 +541,14 @@ BC.Library = (function () {
     const r = press.node.getBoundingClientRect();
     press.offX = press.lx - r.left;
     press.offY = press.ly - r.top;
+    // The arrangement on screen is the starting point for the move.
+    if (isRows() && lastArrange) {
+      const m = mode();
+      for (const b of books) {
+        const v = lastArrange.pos.get(b.id);
+        if (v) b.place = Object.assign({}, b.place, { [m]: [v.r, v.c, v.l] });
+      }
+    }
     ghost = press.node.cloneNode(true);
     ghost.classList.add('drag-ghost');
     ghost.style.width = r.width + 'px';
@@ -472,6 +567,7 @@ BC.Library = (function () {
 
   function moveDrag() {
     positionGhost();
+    if (isRows()) { moveDragRows(); return; }
     if (Date.now() - lastSwapAt < 120) return;
     const under = document.elementFromPoint(press.lx, press.ly);
     if (!under || !shelvesEl.contains(under)) return;
@@ -496,6 +592,36 @@ BC.Library = (function () {
     if (to !== from) { lastSwapAt = Date.now(); render(); }
   }
 
+  // Picks the shelf and spot under the pointer and redraws when it changes.
+  function moveDragRows() {
+    const g = lastArrange.g;
+    const shelves = Array.from(shelvesEl.querySelectorAll('.shelf'));
+    if (!shelves.length) return;
+    let r = 0, best = Infinity;
+    shelves.forEach((sh, i) => {
+      const q = sh.getBoundingClientRect();
+      const d = press.ly < q.top - 10 ? q.top - 10 - press.ly : press.ly > q.bottom + 30 ? press.ly - q.bottom - 30 : 0;
+      if (d < best) { best = d; r = i; }
+    });
+    const q = shelves[r].getBoundingClientRect();
+    const left = q.left + 6;
+    const x = mode() === 'spines' ? press.lx - press.offX + g.unit / 2 : press.lx;
+    const c = Math.max(0, Math.min(g.cols - 1, Math.floor((x - left) / g.pitch)));
+    let l = 0;
+    if (mode() === 'stacks') {
+      const pile = Array.from(shelves[r].querySelectorAll('.pile')).find(p => parseInt(p.style.gridColumn, 10) - 1 === c);
+      if (pile) for (const b of pile.querySelectorAll('.book')) {
+        if (b === press.node) continue;
+        const br = b.getBoundingClientRect();
+        if (br.top + br.height / 2 < press.ly) l++;
+      }
+    }
+    const t = press.target;
+    if (t && t.r === r && t.c === c && t.l === l) return;
+    press.target = { id: press.id, r, c, l };
+    render();
+  }
+
   function autoScroll() {
     if (!press || !press.started) return;
     const edge = 80;
@@ -512,8 +638,19 @@ BC.Library = (function () {
     ghost = null;
     press.node.classList.remove('drag-src');
     document.body.classList.remove('dragging');
+    if (isRows() && press.target) {
+      const m = mode();
+      const pos = arrange(lastArrange.g, press.target);
+      for (const b of books) {
+        const v = pos.get(b.id);
+        b.place = Object.assign({}, b.place, { [m]: [v.r, v.c, v.l] });
+      }
+      books.sort((x, y) => { const a = pos.get(x.id), b = pos.get(y.id); return a.r - b.r || a.c - b.c || a.l - b.l; });
+    }
+    const wasRows = isRows();
     press = null;
     suppressClickUntil = Date.now() + 350;
+    if (wasRows) render();
     books.forEach((b, i) => { b.order = i; });
     BC.DB.putMany('books', books).catch(err => BC.toast('Could not save order: ' + err.message));
   }

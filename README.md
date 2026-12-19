@@ -3,7 +3,7 @@
 A small offline EPUB reader. Plain HTML, CSS and JavaScript with no libraries and no build step.
 
 - Home screen views (grid button, top right): covers on shelves, spines on shelves (blurred cover behind a bold title, thickness from file size), stacked on their sides, large covers, one at a time sideways, and one at a time up and down. Each shelf view comes in Small, Medium and Large.
-- Drag to reorder in the shelf, stack and large-cover views: mouse drag on a laptop, press and hold then drag on a phone.
+- Drag to move books: mouse drag on a laptop, press and hold then drag on a phone. In the three shelf views a book can go on any shelf and in any spot along it, gaps included; an empty shelf appears below the last one while dragging. Each shelf view keeps its own arrangement. The large-cover view moves books in reading order.
 - Book menu: right-click a book, or press and hold without moving on a phone. Open, choose or restore the cover, export, import or clear that book's reading data, or remove it.
 - Tap a book to read. Tap the right third for the next page, the left third for the previous page, the middle for controls. Swipes work too. On a laptop the controls also appear when the mouse is near the top or bottom edge; the chapter, page and percentage are shown there, so the page itself is all text.
 - Page turning: Pages, or Scroll for one continuous scroll with a trackpad, mouse wheel or finger. Chapters join on as you scroll.

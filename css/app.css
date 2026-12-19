@@ -80,8 +80,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
   box-shadow: 0 8px 18px rgba(230, 225, 214, 0.035);
   border-radius: 2px;
 }
-.view-shelves .shelf { display: grid; grid-template-columns: repeat(var(--per, 6), minmax(0, 1fr)); }
-.view-spines .shelf { gap: 3px; }
+.view-shelves .shelf, .view-spines .shelf, .view-stacks .shelf {
+  display: grid; grid-template-columns: var(--cols); align-items: end; min-height: var(--row-h, 0);
+}
+.view-spines .shelf { gap: 0; }
+.view-spines .spine { justify-self: start; }
 .view-stacks .shelf { gap: 34px; padding-top: 24px; }
 @media (max-width: 599px) { .view-stacks .shelf { gap: 18px; } }
 
@@ -176,7 +179,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .spine .remove svg, .lying .remove svg { width: 12px; height: 12px; }
 
 /* Stacked on their sides */
-.pile { display: flex; flex-direction: column; align-items: center; }
+.pile { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; align-self: end; }
 .lying { width: var(--w); height: var(--h); flex: none; }
 .lying:hover { transform: translateX(6px); }
 .lying-body {
