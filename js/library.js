@@ -5,16 +5,16 @@ BC.Library = (function () {
   const h = BC.h;
   const S = BC.settings;
   const MODES = [
+    ['grid', 'Large covers'],
     ['shelves', 'Covers on shelves'],
     ['spines', 'Spines on shelves'],
     ['stacks', 'Stacked on their sides'],
-    ['grid', 'Large covers'],
     ['carousel', 'One at a time, sideways'],
     ['feed', 'One at a time, up and down']
   ];
   const SIZES = [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']];
   const LONG_PRESS_MS = 380;
-  const ROW_VIEWS = { shelves: 1, spines: 1, stacks: 1 };
+  const ROW_VIEWS = { grid: 1, shelves: 1, spines: 1, stacks: 1 };
 
   let libEl, shelvesEl, emptyEl, backdropEl;
   let books = [];
@@ -102,7 +102,8 @@ BC.Library = (function () {
 
   // Layout.
 
-  function mode() { return MODES.some(m => m[0] === S.libView) ? S.libView : 'shelves'; }
+  function mode() { return MODES.some(m => m[0] === S.libView) ? S.libView : 'grid'; }
+  function hasText() { const m = mode(); return m === 'grid' || m === 'carousel' || m === 'feed'; }
   function isSlides() { const m = mode(); return m === 'carousel' || m === 'feed'; }
   function phone() { return window.innerWidth < 600; }
   function size() { return S.libSize in { s: 1, m: 1, l: 1 } ? S.libSize : 'm'; }
@@ -119,7 +120,7 @@ BC.Library = (function () {
   function render() {
     const m = mode();
     libEl.dataset.view = m;
-    shelvesEl.className = 'view-' + m + ' size-' + size();
+    shelvesEl.className = 'view-' + m + ' size-' + size() + (S.libText ? ' show-text' : '');
     measureHead();
     layoutKey = currentKey();
     const kids = isRows() ? renderRows() : books.map(node);
@@ -164,7 +165,7 @@ BC.Library = (function () {
     };
   }
 
-  // Shelf views: each book keeps its own shelf and spot, stored per view in book.place.
+  // Row views: each book keeps its own row and spot, stored per view in book.place.
 
   function isRows() { return mode() in ROW_VIEWS; }
 
@@ -173,6 +174,13 @@ BC.Library = (function () {
     const w = width();
     const m = mode();
     const inner = w - 12;
+    if (m === 'grid') {
+      const tile = (phone() ? { s: 92, m: 130, l: 170 } : { s: 140, m: 190, l: 260 })[size()];
+      const gap = phone() ? 10 : 22;
+      const cols = Math.max(1, Math.floor((inner + gap) / (tile + gap)));
+      const cell = (inner - gap * (cols - 1)) / cols;
+      return { cols, cap: 1, span: () => 1, pitch: cell + gap, template: 'repeat(' + cols + ', minmax(0, 1fr))', rowH: Math.round(cell * 1.5) + (S.libText ? 46 : 0) };
+    }
     if (m === 'shelves') {
       const per = coversPerShelf(w);
       const gap = phone() ? 10 : 22;
@@ -424,7 +432,9 @@ BC.Library = (function () {
       MODES.map(([id, label]) => h('button', { class: id === mode() ? 'on' : '', text: label, onclick: pick(() => { S.libView = id; }) })),
       !isSlides() && h('div', { class: 'popover-sep' }),
       !isSlides() && h('div', { class: 'seg popover-seg' },
-        SIZES.map(([id, label]) => h('button', { class: id === size() ? 'on' : '', text: label, onclick: pick(() => { S.libSize = id; }) })))
+        SIZES.map(([id, label]) => h('button', { class: id === size() ? 'on' : '', text: label, onclick: pick(() => { S.libSize = id; }) }))),
+      hasText() && h('div', { class: 'popover-sep' }),
+      hasText() && h('button', { class: S.libText ? 'on' : '', text: 'Show title and progress underneath', onclick: pick(() => { S.libText = !S.libText; }) })
     ];
     BC.menu.open(content(), anchor);
   }
