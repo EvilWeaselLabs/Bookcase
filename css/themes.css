@@ -1,4 +1,4 @@
-/* Each theme sets colours and fonts, plus two optional decoration layers (.fx-a, .fx-b) behind the text. */
+/* Each theme sets colours and fonts, plus two optional static decoration layers (.fx-a, .fx-b) behind the text. */
 
 [data-theme="plain"] {
   --bg: #000; --fg: #e6e1d6; --muted: #8a857b; --faint: #26241f; --accent: #e6e1d6; --heading: #e6e1d6;
@@ -27,7 +27,6 @@
     radial-gradient(1px 40px at 50% 50%, rgba(255, 120, 190, 0.35), transparent),
     radial-gradient(1px 18px at 50% 50%, rgba(150, 205, 255, 0.4), transparent);
   background-size: 97px 190px, 151px 290px, 61px 150px;
-  animation: bc-rain 1.4s linear infinite;
 }
 [data-theme="neon"] > .theme-bg > .fx-b {
   background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 3px);
@@ -35,10 +34,6 @@
 [data-theme="neon"] .bc-chapter h1, [data-theme="neon"] .bc-chapter h2, [data-theme="neon"] .bc-chapter h3 {
   text-transform: uppercase; letter-spacing: 0.06em; font-weight: 400;
   text-shadow: 0 0 14px rgba(63, 230, 242, 0.45);
-}
-@keyframes bc-rain {
-  from { background-position: 0 0, 40px 0, 20px 0; }
-  to { background-position: 0 190px, 40px 290px, 20px 150px; }
 }
 
 /* Old Realm: candlelit fantasy. */
@@ -53,7 +48,6 @@
 }
 [data-theme="realm"] > .theme-bg > .fx-a {
   background: radial-gradient(70% 45% at 50% 0%, rgba(214, 170, 80, 0.10), transparent 70%);
-  animation: bc-flicker 5s ease-in-out infinite;
 }
 [data-theme="realm"] > .theme-bg > .fx-b {
   inset: calc(var(--safe-t) + 10px) calc(var(--safe-r) + 10px) calc(var(--safe-b) + 10px) calc(var(--safe-l) + 10px);
@@ -65,9 +59,8 @@
 [data-theme="realm"] .bc-chapter h1, [data-theme="realm"] .bc-chapter h2, [data-theme="realm"] .bc-chapter h3 {
   font-variant: small-caps; letter-spacing: 0.05em; text-align: center; font-weight: 400;
 }
-@keyframes bc-flicker { 0%, 100% { opacity: 1; } 40% { opacity: 0.75; } 55% { opacity: 0.95; } 70% { opacity: 0.8; } }
 
-/* Noir: rain-streaked office, blinds and film grain. */
+/* Noir: light through blinds and film grain. */
 [data-theme="noir"] {
   --bg: #0a0a0a; --fg: #dcdbd6; --muted: #7a7974; --faint: #262624; --accent: #e3d9bb; --heading: #f0ede4;
   --panel: rgba(14, 14, 14, 0.9); --panel-solid: #0e0e0e;
@@ -84,14 +77,9 @@
   inset: -50%;
   opacity: 0.07;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  animation: bc-grain 0.9s steps(4) infinite;
-}
-@keyframes bc-grain {
-  0% { transform: translate(0, 0); } 25% { transform: translate(-3%, 2%); }
-  50% { transform: translate(2%, -3%); } 75% { transform: translate(-2%, -1%); } 100% { transform: translate(0, 0); }
 }
 
-/* Deep Space: drifting starfield. */
+/* Deep Space: starfield. */
 [data-theme="void"] {
   --bg: #02030a; --fg: #dde3f0; --muted: #6c7590; --faint: #171c2e; --accent: #8fb4ff; --heading: #b9cdff;
   --panel: rgba(5, 7, 18, 0.88); --panel-solid: #060814;
@@ -113,19 +101,14 @@
     radial-gradient(1px 1px at 270px 260px, rgba(255, 240, 220, 0.7), transparent);
   background-size: 300px 300px;
 }
-[data-theme="void"] > .theme-bg > .fx-a { animation: bc-drift 120s linear infinite; }
 [data-theme="void"] > .theme-bg > .fx-b {
   background-size: 470px 470px; opacity: 0.6;
-  animation: bc-drift-slow 220s linear infinite, bc-twinkle 6s ease-in-out infinite;
 }
 [data-theme="void"] .bc-chapter h1, [data-theme="void"] .bc-chapter h2, [data-theme="void"] .bc-chapter h3 {
   text-transform: uppercase; letter-spacing: 0.16em; font-weight: 400; font-size: 1.05em;
 }
-@keyframes bc-drift { to { background-position: -300px 150px; } }
-@keyframes bc-drift-slow { to { background-position: -470px 235px; } }
-@keyframes bc-twinkle { 0%, 100% { opacity: 0.6; } 50% { opacity: 0.25; } }
 
-/* Gothic: crimson dark with slow fog. */
+/* Gothic: crimson dark with fog. */
 [data-theme="gothic"] {
   --bg: #070405; --fg: #e5dad6; --muted: #85716d; --faint: #2a1a1c; --accent: #c4313f; --heading: #e0c9c4;
   --panel: rgba(14, 7, 8, 0.9); --panel-solid: #0e0708;
@@ -141,12 +124,10 @@
   background:
     radial-gradient(40% 30% at 30% 80%, rgba(180, 160, 170, 0.06), transparent 70%),
     radial-gradient(45% 30% at 75% 90%, rgba(180, 160, 170, 0.05), transparent 70%);
-  animation: bc-fog 40s ease-in-out infinite alternate;
 }
 [data-theme="gothic"] .bc-chapter h1, [data-theme="gothic"] .bc-chapter h2, [data-theme="gothic"] .bc-chapter h3 {
   font-style: italic; font-weight: 400; letter-spacing: 0.02em;
 }
-@keyframes bc-fog { to { transform: translate(8%, -4%); } }
 
 /* Grove: deep forest with dappled light. */
 [data-theme="grove"] {
@@ -166,12 +147,8 @@
     radial-gradient(18% 14% at 20% 15%, rgba(220, 240, 170, 0.06), transparent 70%),
     radial-gradient(14% 12% at 70% 25%, rgba(220, 240, 170, 0.05), transparent 70%),
     radial-gradient(20% 15% at 45% 60%, rgba(220, 240, 170, 0.035), transparent 70%);
-  animation: bc-fog 30s ease-in-out infinite alternate;
 }
 
 /* Typeface overrides from the reader settings win over the theme's fonts. */
 #reader.font-serif { --body-font: "Iowan Old Style", "Palatino", Georgia, serif; }
 #reader.font-sans { --body-font: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", sans-serif; }
-
-#reader.no-motion .fx, .theme-tile .fx { animation: none !important; }
-@media (prefers-reduced-motion: reduce) { .fx { animation: none !important; } }

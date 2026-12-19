@@ -528,7 +528,6 @@ BC.Reader = (function () {
     el.reader.style.setProperty('--align', S.align === 'justify' ? 'justify' : 'left');
     el.reader.classList.toggle('font-serif', S.font === 'serif');
     el.reader.classList.toggle('font-sans', S.font === 'sans');
-    el.reader.classList.toggle('no-motion', !S.motion);
   }
 
   function changeSetting(fn) {
@@ -646,8 +645,6 @@ BC.Reader = (function () {
       seg([['left', 'Left'], ['justify', 'Justified']], S.align, v => changeSetting(() => { S.align = v; })),
       h('div', { class: 'section-label', text: 'Wide screens' }),
       seg([[true, 'Two pages'], [false, 'One page']], S.spread, v => changeSetting(() => { S.spread = v; })),
-      h('div', { class: 'section-label', text: 'Background motion' }),
-      seg([[true, 'On'], [false, 'Off']], S.motion, v => changeSetting(() => { S.motion = v; })),
       h('div', { class: 'section-label', text: 'Theme for this book' }),
       h('div', { class: 'theme-grid' }, BC.Themes.list.map(t =>
         h('button', { class: 'theme-tile' + (t.id === (cur.rec.theme || 'plain') ? ' on' : ''), 'data-theme': t.id, onclick: () => setTheme(t.id) },
