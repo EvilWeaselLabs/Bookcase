@@ -24,8 +24,6 @@ BC.Reader = (function () {
   let tapTimer = 0;
   let lastPointer = 'mouse';
   let downAt = null;
-  let word = '';
-  let wordTimer = 0;
 
   function init() {
     for (const id of ['reader', 'page-frame', 'page-content', 'ribbon',
@@ -42,11 +40,6 @@ BC.Reader = (function () {
     el.reader.addEventListener('wheel', onWheel, { passive: true });
     el.reader.addEventListener('pointermove', onHover);
     el.reader.addEventListener('pointerdown', e => { lastPointer = e.pointerType; downAt = { x: e.clientX, y: e.clientY }; }, true);
-    document.addEventListener('selectionchange', () => { clearTimeout(wordTimer); wordTimer = setTimeout(onSelection, 200); });
-    const bar = document.getElementById('word-bar');
-    bar.addEventListener('click', e => e.stopPropagation());
-    bar.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
-    document.getElementById('word-hear').onclick = () => speak(word);
     el.pageFrame.addEventListener('scroll', () => {
       // Selecting past the page edge must not scroll the hidden columns into view.
       if (!isFlow()) { if (el.pageFrame.scrollLeft || el.pageFrame.scrollTop) el.pageFrame.scrollLeft = el.pageFrame.scrollTop = 0; return; }
@@ -108,7 +101,6 @@ BC.Reader = (function () {
 
   function close() {
     clearSelection();
-    if (window.speechSynthesis) speechSynthesis.cancel();
     flushSave();
     loadToken++;
     if (cur) for (const u of cur.urls.values()) URL.revokeObjectURL(u);
@@ -637,7 +629,7 @@ BC.Reader = (function () {
     }
   }
 
-  // Selected words can be heard; the system's own menu offers Look Up.
+  // Text selection, so the system's own Look Up can be used.
 
   function hasSelection() {
     const sel = window.getSelection();
@@ -647,49 +639,6 @@ BC.Reader = (function () {
   function clearSelection() {
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) sel.removeAllRanges();
-    hideWordBar();
-  }
-
-  function hideWordBar() {
-    document.getElementById('word-bar').hidden = true;
-  }
-
-  function onSelection() {
-    if (!cur) return;
-    const sel = window.getSelection();
-    const text = sel && !sel.isCollapsed ? sel.toString().replace(/\s+/g, ' ').trim() : '';
-    if (!text || !el.pageContent.contains(sel.anchorNode)) { hideWordBar(); return; }
-    if (text === word && !document.getElementById('word-bar').hidden) return;
-    word = text.length > 400 ? text.slice(0, 400) : text;
-    document.getElementById('word-bar').hidden = false;
-    placeWordBar(sel.getRangeAt(0).getBoundingClientRect());
-  }
-
-  // Sits below the selection, where the system's own menu does not appear.
-  function placeWordBar(r) {
-    const bar = document.getElementById('word-bar');
-    const bw = bar.offsetWidth, bh = bar.offsetHeight;
-    const left = Math.max(12, Math.min(window.innerWidth - bw - 12, r.left + r.width / 2 - bw / 2));
-    let top = r.bottom + 14;
-    if (top + bh > window.innerHeight - 12) top = Math.max(12, r.top - bh - 14);
-    bar.style.left = left + 'px';
-    bar.style.top = top + 'px';
-  }
-
-  function bookLang() { return (cur && cur.epub.meta.language || 'en').toLowerCase(); }
-
-  // Uses the device's own voices, which work offline on iPhone and Mac.
-  function speak(text) {
-    if (!text) return;
-    if (!window.speechSynthesis) { BC.toast('Speech is not available here'); return; }
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    const lang = bookLang();
-    u.lang = lang;
-    const voices = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith(lang.slice(0, 2)));
-    u.voice = voices.find(v => v.localService && v.default) || voices.find(v => v.localService) || voices[0] || null;
-    u.rate = 0.95;
-    speechSynthesis.speak(u);
   }
 
   // Continuous scroll.

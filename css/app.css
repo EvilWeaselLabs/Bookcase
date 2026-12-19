@@ -314,19 +314,6 @@ body.drop-hover #library { outline: 1px dashed var(--muted); outline-offset: -10
 #page-content { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
 #page-content ::selection { background: color-mix(in srgb, var(--accent) 38%, transparent); }
 
-.word-bar {
-  position: absolute; z-index: 25;
-  background: var(--panel-solid); color: var(--fg);
-  border: 1px solid var(--faint); border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
-  font: 14px/1.4 var(--ui-font);
-  user-select: none; -webkit-user-select: none;
-}
-.word-actions { display: flex; }
-.word-actions button {
-  flex: 1; padding: 9px 16px; border: 0; background: none; color: var(--fg); font: inherit; cursor: pointer; white-space: nowrap;
-}
-.word-actions button:hover { background: rgba(255, 255, 255, 0.06); }
 
 #page-frame {
   position: absolute;
