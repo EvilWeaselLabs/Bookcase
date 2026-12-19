@@ -5,6 +5,7 @@ BC.App = (function () {
   let readerOpen = false;
   let libScroll = 0;
   let editing = false;
+  let coverFor = null;
 
   async function start() {
     document.querySelectorAll('[data-icon]').forEach(b => b.insertAdjacentHTML('afterbegin', BC.icon(b.dataset.icon)));
@@ -21,6 +22,7 @@ BC.App = (function () {
     $('btn-menu').onclick = e => { e.stopPropagation(); toggleMenu(); };
     $('menu-export').onclick = () => { toggleMenu(false); exportData(); };
     $('menu-import').onclick = () => { toggleMenu(false); $('data-input').click(); };
+    $('cover-input').onchange = e => { if (e.target.files[0]) setCover(coverFor, e.target.files[0]); e.target.value = ''; };
     $('data-input').onchange = e => { if (e.target.files[0]) importData(e.target.files[0]); e.target.value = ''; };
     document.addEventListener('click', e => { if (!e.target.closest('#menu')) toggleMenu(false); });
 
@@ -150,6 +152,47 @@ BC.App = (function () {
     return { buf: await blob.arrayBuffer(), type: blob.type };
   }
 
+  // Custom covers.
+
+  function pickCover(id) {
+    coverFor = id;
+    $('cover-input').click();
+  }
+
+  async function setCover(id, file) {
+    if (!id) return;
+    try {
+      const cover = await shrinkCover(file);
+      await BC.DB.put('covers', { id, buf: cover.buf, type: cover.type, custom: true });
+    } catch (err) {
+      BC.toast('Could not use that image: ' + err.message);
+      return;
+    }
+    coverUpdated(id, true);
+    BC.toast('Cover changed');
+  }
+
+  async function restoreCover(id) {
+    const file = await BC.DB.get('files', id);
+    if (!file) return;
+    const zip = new BC.Zip(new Uint8Array(file.buf));
+    const epub = await BC.Epub.parse(zip);
+    if (epub.coverPath) {
+      const cover = await shrinkCover(await zip.blob(epub.coverPath, BC.mime(epub.coverPath)));
+      await BC.DB.put('covers', { id, buf: cover.buf, type: cover.type });
+    } else {
+      await BC.DB.del('covers', id);
+    }
+    coverUpdated(id, false);
+    BC.toast('Original cover restored');
+  }
+
+  function coverUpdated(id, custom) {
+    BC.Library.forget(id);
+    BC.Reader.coverChanged(id, custom);
+    if (!readerOpen) BC.Library.reload();
+  }
+
   // Reading data export and import, for moving progress between devices by hand.
 
   async function exportData() {
@@ -203,7 +246,7 @@ BC.App = (function () {
     const show = force === undefined ? menu.hidden : force;
     menu.hidden = !show;
     if (!show) return;
-    const lines = [];
+    const lines = ['Bookcase ' + BC.VERSION + '.'];
     if (navigator.storage && navigator.storage.estimate) {
       try {
         const est = await navigator.storage.estimate();
@@ -215,10 +258,9 @@ BC.App = (function () {
       lines.push('To install: tap Share, then Add to Home Screen.');
     }
     $('menu-info').textContent = lines.join(' ');
-    $('menu-info').hidden = !lines.length;
   }
 
   document.addEventListener('DOMContentLoaded', start);
 
-  return { openBook, closeBook, removeBook };
+  return { openBook, closeBook, removeBook, pickCover, restoreCover };
 })();

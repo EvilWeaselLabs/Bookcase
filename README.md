@@ -5,6 +5,7 @@ A small offline EPUB reader. Plain HTML, CSS and JavaScript with no libraries an
 - Home screen of shelves (5 to 10 books per shelf, depending on screen width). Drag to reorder: mouse drag on a laptop, press and hold then drag on a phone.
 - Tap a book to read. Tap the right third for the next page, the left third for the previous page, the middle for controls. Swipes work too.
 - Per book: reading position, bookmarks (with the first words of the page) and a theme. Reading data can be cleared from the reader's Aa panel.
+- Covers: tap Edit on the bookcase, then tap a book to choose any image (photo library, camera or file) as its cover. The reader's Aa panel has the same option, plus a way back to the book's own cover.
 - Themes: Plain (black, off-white), Neon Rain, Deep Space, Old Realm, Gothic, Noir, Grove. A theme is guessed from the book's title and subject tags when it is added, and can be changed per book.
 
 ## Keyboard
@@ -53,6 +54,15 @@ iOS only lets a web page work offline and install like an app when it is loaded 
 From then on it works in flight mode. When the hosted copy changes, the app picks up the new version the next time it is opened with a connection; otherwise it keeps running the copy it has.
 
 Needs iOS 16.4 or later (for the built-in decompression used to read EPUB files).
+
+## Updates
+
+Push changes to `main` and GitHub Pages republishes in a minute or two. Each installed copy picks up the new version by itself:
+
+1. The next time the app is opened with a connection, it starts with the version it already has and downloads the new files in the background.
+2. The launch after that uses the new version.
+
+Books, covers and reading data are kept through updates. The version number is shown in the "..." menu, so you can check which one a device is running; bump `BC.VERSION` in `js/util.js` with each change. Anyone else using the same address gets updates the same way.
 
 ## Files
 

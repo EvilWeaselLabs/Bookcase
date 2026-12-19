@@ -56,12 +56,13 @@ BC.Reader = (function () {
     const epub = await BC.Epub.parse(zip);
     const state = (await BC.DB.get('state', rec.id)) || { id: rec.id, position: null, bookmarks: [] };
     state.bookmarks = state.bookmarks || [];
+    const cover = await BC.DB.get('covers', rec.id);
 
     const cum = [];
     let total = 0;
     for (const s of epub.spine) { cum.push(total); total += s.size; }
 
-    cur = { rec, zip, epub, state, cum, total, ch: -1, page: 0, pages: 1, step: 1, urls: new Map(), sheets: new Map(), labels: chapterLabels(epub, rec.title) };
+    cur = { rec, zip, epub, state, cum, total, ch: -1, page: 0, pages: 1, step: 1, urls: new Map(), sheets: new Map(), labels: chapterLabels(epub, rec.title), customCover: !!(cover && cover.custom) };
 
     el.reader.dataset.theme = rec.theme || 'plain';
     el.uiTitle.textContent = rec.title;
@@ -655,10 +656,16 @@ BC.Reader = (function () {
           h('span', { class: 'tile-name', text: t.name })))),
       h('div', { class: 'section-label', text: 'This book' }),
       h('div', { class: 'danger-row' },
+        h('button', { text: 'Choose cover image', onclick: () => BC.App.pickCover(cur.rec.id) }),
+        cur.customCover && h('button', { text: "Use the book's own cover", onclick: () => BC.App.restoreCover(cur.rec.id) }),
         h('button', { text: 'Clear reading data (position and bookmarks)', onclick: clearReadingData }),
         h('button', { class: 'warn', text: 'Remove from bookcase', onclick: () => BC.App.removeBook(cur.rec.id) }))
     ];
   }
 
-  return { init, open, close, isOpen };
+  function coverChanged(id, custom) {
+    if (cur && cur.rec.id === id) { cur.customCover = custom; renderPanel(); }
+  }
+
+  return { init, open, close, isOpen, coverChanged };
 })();

@@ -93,6 +93,12 @@ BC.Library = (function () {
     for (const id of nodes.keys()) if (!books.some(b => b.id === id)) nodes.delete(id);
   }
 
+  // Drops the cached cover and shelf node so the next reload shows the new cover.
+  function forget(id) {
+    if (coverUrls.has(id)) { URL.revokeObjectURL(coverUrls.get(id)); coverUrls.delete(id); }
+    nodes.delete(id);
+  }
+
   function setEditing(on) {
     libEl.classList.toggle('editing', on);
     return on;
@@ -103,6 +109,7 @@ BC.Library = (function () {
     const node = e.target.closest('.book');
     if (!node) return;
     if (e.target.closest('.remove')) { BC.App.removeBook(node.dataset.id); return; }
+    if (libEl.classList.contains('editing')) { BC.App.pickCover(node.dataset.id); return; }
     BC.App.openBook(node.dataset.id);
   }
 
@@ -223,5 +230,5 @@ BC.Library = (function () {
     BC.DB.putMany('books', books).catch(err => BC.toast('Could not save order: ' + err.message));
   }
 
-  return { init, reload, setEditing };
+  return { init, reload, setEditing, forget };
 })();
