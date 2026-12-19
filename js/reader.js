@@ -21,6 +21,11 @@ BC.Reader = (function () {
   let hoverHide = 0;
   let scrollRaf = 0;
   let flowLoading = false;
+  let tapTimer = 0;
+  let lastPointer = 'mouse';
+  let downAt = null;
+  let word = '';
+  let wordTimer = 0;
 
   function init() {
     for (const id of ['reader', 'page-frame', 'page-content', 'ribbon',
@@ -36,8 +41,16 @@ BC.Reader = (function () {
     el.reader.addEventListener('touchend', onTouchEnd, { passive: true });
     el.reader.addEventListener('wheel', onWheel, { passive: true });
     el.reader.addEventListener('pointermove', onHover);
+    el.reader.addEventListener('pointerdown', e => { lastPointer = e.pointerType; downAt = { x: e.clientX, y: e.clientY }; }, true);
+    document.addEventListener('selectionchange', () => { clearTimeout(wordTimer); wordTimer = setTimeout(onSelection, 200); });
+    const bar = document.getElementById('word-bar');
+    bar.addEventListener('click', e => e.stopPropagation());
+    bar.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
+    document.getElementById('word-hear').onclick = () => speak(word);
+    document.getElementById('word-define').onclick = () => define(word);
     el.pageFrame.addEventListener('scroll', () => {
-      if (!isFlow()) return;
+      // Selecting past the page edge must not scroll the hidden columns into view.
+      if (!isFlow()) { if (el.pageFrame.scrollLeft || el.pageFrame.scrollTop) el.pageFrame.scrollLeft = el.pageFrame.scrollTop = 0; return; }
       if (scrollRaf) return;
       scrollRaf = setTimeout(() => { scrollRaf = 0; onFlowScroll(); }, 60);
     }, { passive: true });
@@ -95,6 +108,8 @@ BC.Reader = (function () {
   }
 
   function close() {
+    clearSelection();
+    if (window.speechSynthesis) speechSynthesis.cancel();
     flushSave();
     loadToken++;
     if (cur) for (const u of cur.urls.values()) URL.revokeObjectURL(u);
@@ -341,6 +356,7 @@ BC.Reader = (function () {
   }
 
   function show(page, animate) {
+    clearSelection();
     cur.page = Math.max(0, Math.min(cur.pages - 1, page));
     const c = el.pageContent;
     if (!animate) c.style.transition = 'none';
@@ -525,9 +541,24 @@ BC.Reader = (function () {
       if (a.dataset.bcPath !== undefined) { e.preventDefault(); goToPath(a.dataset.bcPath, a.dataset.bcFrag); }
       return;
     }
+    // A double-click or a drag ends with a click; neither should turn the page or drop the new selection.
+    if (lastPointer === 'mouse' && e.detail > 1) { clearTimeout(tapTimer); return; }
+    if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;
+    if (hasSelection()) { clearSelection(); return; }
     if (!el.panel.hidden) { closePanel(); return; }
     if (!el.readerUi.hidden) { hideUI(); return; }
-    const x = e.clientX / window.innerWidth;
+    // Mouse clicks wait briefly so a double-click can select a word instead of turning the page.
+    if (lastPointer === 'mouse') {
+      clearTimeout(tapTimer);
+      const cx = e.clientX;
+      tapTimer = setTimeout(() => { if (!hasSelection()) tapZone(cx); }, 250);
+      return;
+    }
+    tapZone(e.clientX);
+  }
+
+  function tapZone(clientX) {
+    const x = clientX / window.innerWidth;
     if (x < 0.3) prev();
     else if (x > 0.7) next();
     else showUI();
@@ -545,6 +576,7 @@ BC.Reader = (function () {
     const dy = t.clientY - touch.y;
     const quick = Date.now() - touch.t < 700;
     touch = null;
+    if (hasSelection()) return;
     if (quick && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4) {
       swipeUntil = Date.now() + 400;
       if (!el.panel.hidden || !el.readerUi.hidden) return;
@@ -603,6 +635,100 @@ BC.Reader = (function () {
     } else if (uiByHover && !el.readerUi.hidden) {
       clearTimeout(hoverHide);
       hoverHide = setTimeout(() => { if (uiByHover) hideUI(); }, 450);
+    }
+  }
+
+  // Selected words: hear them spoken or look up their meaning.
+
+  function hasSelection() {
+    const sel = window.getSelection();
+    return !!(sel && !sel.isCollapsed && sel.toString().trim());
+  }
+
+  function clearSelection() {
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) sel.removeAllRanges();
+    hideWordBar();
+  }
+
+  function hideWordBar() {
+    document.getElementById('word-bar').hidden = true;
+    document.getElementById('word-def').hidden = true;
+  }
+
+  function onSelection() {
+    if (!cur) return;
+    const sel = window.getSelection();
+    const text = sel && !sel.isCollapsed ? sel.toString().replace(/\s+/g, ' ').trim() : '';
+    if (!text || !el.pageContent.contains(sel.anchorNode)) { hideWordBar(); return; }
+    if (text === word && !document.getElementById('word-bar').hidden) return;
+    word = text.length > 400 ? text.slice(0, 400) : text;
+    const bar = document.getElementById('word-bar');
+    document.getElementById('word-def').hidden = true;
+    document.getElementById('word-define').hidden = lookupTerm(word) === '';
+    bar.hidden = false;
+    placeWordBar(sel.getRangeAt(0).getBoundingClientRect());
+  }
+
+  // Sits below the selection, where the system's own menu does not appear.
+  function placeWordBar(r) {
+    const bar = document.getElementById('word-bar');
+    const bw = bar.offsetWidth, bh = bar.offsetHeight;
+    const left = Math.max(12, Math.min(window.innerWidth - bw - 12, r.left + r.width / 2 - bw / 2));
+    let top = r.bottom + 14;
+    if (top + bh > window.innerHeight - 12) top = Math.max(12, r.top - bh - 14);
+    bar.style.left = left + 'px';
+    bar.style.top = top + 'px';
+  }
+
+  // Single words or short phrases only, without surrounding punctuation.
+  function lookupTerm(text) {
+    const t = text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+    return t && t.split(' ').length <= 3 ? t : '';
+  }
+
+  function bookLang() { return (cur && cur.epub.meta.language || 'en').toLowerCase(); }
+
+  // Uses the device's own voices, which work offline on iPhone and Mac.
+  function speak(text) {
+    if (!text) return;
+    if (!window.speechSynthesis) { BC.toast('Speech is not available here'); return; }
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    const lang = bookLang();
+    u.lang = lang;
+    const voices = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith(lang.slice(0, 2)));
+    u.voice = voices.find(v => v.localService && v.default) || voices.find(v => v.localService) || voices[0] || null;
+    u.rate = 0.95;
+    speechSynthesis.speak(u);
+  }
+
+  async function define(text) {
+    const term = lookupTerm(text);
+    const box = document.getElementById('word-def');
+    const bar = document.getElementById('word-bar');
+    const rect = () => window.getSelection().rangeCount ? window.getSelection().getRangeAt(0).getBoundingClientRect() : bar.getBoundingClientRect();
+    const fill = kids => { box.replaceChildren(...[kids].flat(Infinity).filter(Boolean)); box.hidden = false; placeWordBar(rect()); };
+    const offline = h('div', { class: 'wd-note', text: navigator.onLine === false
+      ? "No connection. The system's own Look Up works offline: on iPhone choose Look Up in the menu above the word; on a Mac, right-click the word."
+      : 'No definition found.' });
+    fill(h('div', { class: 'wd-note', text: 'Looking up "' + term + '"...' }));
+    try {
+      const res = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(term.toLowerCase()));
+      if (!res.ok) throw new Error('not found');
+      const data = await res.json();
+      if (term !== lookupTerm(word)) return;
+      const entry = data[0];
+      const phon = entry.phonetic || (entry.phonetics || []).map(p => p.text).find(Boolean) || '';
+      fill([
+        h('div', {}, h('span', { class: 'wd-word', text: entry.word }), phon && h('span', { class: 'wd-phon', text: phon })),
+        data.flatMap(e => e.meanings || []).slice(0, 4).map(m => [
+          h('div', { class: 'wd-pos', text: m.partOfSpeech }),
+          h('ol', {}, m.definitions.slice(0, 3).map(d => h('li', { text: d.definition })))
+        ])
+      ]);
+    } catch (err) {
+      if (term === lookupTerm(word)) fill(offline);
     }
   }
 

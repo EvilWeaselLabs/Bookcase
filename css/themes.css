@@ -7,7 +7,7 @@
   --head-font: var(--body-font);
 }
 
-/* Neon Rain: a city at night, neon signs through orange haze, a little rain. */
+/* Neon Rain: neon glow through orange haze over a dark city. */
 [data-theme="neon"] {
   --bg: #05060c; --fg: #dfe6ee; --muted: #6f7c93; --faint: #1b2133; --accent: #ff2a6d; --heading: #3fe6f2;
   --panel: rgba(6, 8, 18, 0.88); --panel-solid: #070912;
@@ -21,20 +21,6 @@
     radial-gradient(60% 50% at 100% 0%, rgba(255, 42, 109, 0.16), transparent 65%),
     radial-gradient(55% 45% at 0% 30%, rgba(5, 217, 232, 0.10), transparent 65%),
     linear-gradient(180deg, #070814 0%, #05060c 55%, #0c0708 100%);
-}
-/* Skyline with lit windows. */
-[data-theme="neon"] > .theme-bg > .fx-a {
-  top: auto; height: 24%;
-  background:
-    radial-gradient(1px 1.5px at 30% 40%, rgba(255, 190, 120, 0.55), transparent) 0 0 / 13px 11px,
-    radial-gradient(1px 1.5px at 70% 60%, rgba(120, 220, 255, 0.4), transparent) 0 0 / 19px 17px,
-    linear-gradient(#020309, #04050b);
-  clip-path: polygon(0 55%, 4% 55%, 4% 30%, 9% 30%, 9% 62%, 13% 62%, 13% 18%, 15% 18%, 15% 8%, 17% 8%, 17% 18%, 19% 18%, 19% 48%, 25% 48%, 25% 35%, 31% 35%, 31% 70%, 36% 70%, 36% 42%, 40% 42%, 40% 25%, 46% 25%, 46% 58%, 52% 58%, 52% 38%, 55% 38%, 55% 4%, 57% 4%, 57% 38%, 60% 38%, 60% 64%, 66% 64%, 66% 28%, 72% 28%, 72% 50%, 77% 50%, 77% 20%, 81% 20%, 81% 45%, 86% 45%, 86% 60%, 91% 60%, 91% 33%, 96% 33%, 96% 52%, 100% 52%, 100% 100%, 0 100%);
-}
-/* Sparse rain. */
-[data-theme="neon"] > .theme-bg > .fx-b {
-  background: radial-gradient(1px 24px at 50% 50%, rgba(150, 200, 255, 0.16), transparent) 0 0 / 173px 270px;
-  opacity: 0.8;
 }
 [data-theme="neon"] .bc-chapter h1, [data-theme="neon"] .bc-chapter h2, [data-theme="neon"] .bc-chapter h3 {
   text-transform: uppercase; letter-spacing: 0.06em; font-weight: 400;
