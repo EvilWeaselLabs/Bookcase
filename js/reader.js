@@ -47,7 +47,6 @@ BC.Reader = (function () {
     bar.addEventListener('click', e => e.stopPropagation());
     bar.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
     document.getElementById('word-hear').onclick = () => speak(word);
-    document.getElementById('word-define').onclick = () => define(word);
     el.pageFrame.addEventListener('scroll', () => {
       // Selecting past the page edge must not scroll the hidden columns into view.
       if (!isFlow()) { if (el.pageFrame.scrollLeft || el.pageFrame.scrollTop) el.pageFrame.scrollLeft = el.pageFrame.scrollTop = 0; return; }
@@ -638,7 +637,7 @@ BC.Reader = (function () {
     }
   }
 
-  // Selected words: hear them spoken or look up their meaning.
+  // Selected words can be heard; the system's own menu offers Look Up.
 
   function hasSelection() {
     const sel = window.getSelection();
@@ -653,7 +652,6 @@ BC.Reader = (function () {
 
   function hideWordBar() {
     document.getElementById('word-bar').hidden = true;
-    document.getElementById('word-def').hidden = true;
   }
 
   function onSelection() {
@@ -663,10 +661,7 @@ BC.Reader = (function () {
     if (!text || !el.pageContent.contains(sel.anchorNode)) { hideWordBar(); return; }
     if (text === word && !document.getElementById('word-bar').hidden) return;
     word = text.length > 400 ? text.slice(0, 400) : text;
-    const bar = document.getElementById('word-bar');
-    document.getElementById('word-def').hidden = true;
-    document.getElementById('word-define').hidden = lookupTerm(word) === '';
-    bar.hidden = false;
+    document.getElementById('word-bar').hidden = false;
     placeWordBar(sel.getRangeAt(0).getBoundingClientRect());
   }
 
@@ -679,12 +674,6 @@ BC.Reader = (function () {
     if (top + bh > window.innerHeight - 12) top = Math.max(12, r.top - bh - 14);
     bar.style.left = left + 'px';
     bar.style.top = top + 'px';
-  }
-
-  // Single words or short phrases only, without surrounding punctuation.
-  function lookupTerm(text) {
-    const t = text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-    return t && t.split(' ').length <= 3 ? t : '';
   }
 
   function bookLang() { return (cur && cur.epub.meta.language || 'en').toLowerCase(); }
@@ -701,35 +690,6 @@ BC.Reader = (function () {
     u.voice = voices.find(v => v.localService && v.default) || voices.find(v => v.localService) || voices[0] || null;
     u.rate = 0.95;
     speechSynthesis.speak(u);
-  }
-
-  async function define(text) {
-    const term = lookupTerm(text);
-    const box = document.getElementById('word-def');
-    const bar = document.getElementById('word-bar');
-    const rect = () => window.getSelection().rangeCount ? window.getSelection().getRangeAt(0).getBoundingClientRect() : bar.getBoundingClientRect();
-    const fill = kids => { box.replaceChildren(...[kids].flat(Infinity).filter(Boolean)); box.hidden = false; placeWordBar(rect()); };
-    const offline = h('div', { class: 'wd-note', text: navigator.onLine === false
-      ? "No connection. The system's own Look Up works offline: on iPhone choose Look Up in the menu above the word; on a Mac, right-click the word."
-      : 'No definition found.' });
-    fill(h('div', { class: 'wd-note', text: 'Looking up "' + term + '"...' }));
-    try {
-      const res = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(term.toLowerCase()));
-      if (!res.ok) throw new Error('not found');
-      const data = await res.json();
-      if (term !== lookupTerm(word)) return;
-      const entry = data[0];
-      const phon = entry.phonetic || (entry.phonetics || []).map(p => p.text).find(Boolean) || '';
-      fill([
-        h('div', {}, h('span', { class: 'wd-word', text: entry.word }), phon && h('span', { class: 'wd-phon', text: phon })),
-        data.flatMap(e => e.meanings || []).slice(0, 4).map(m => [
-          h('div', { class: 'wd-pos', text: m.partOfSpeech }),
-          h('ol', {}, m.definitions.slice(0, 3).map(d => h('li', { text: d.definition })))
-        ])
-      ]);
-    } catch (err) {
-      if (term === lookupTerm(word)) fill(offline);
-    }
   }
 
   // Continuous scroll.
