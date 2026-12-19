@@ -5,10 +5,11 @@ A small offline EPUB reader. Plain HTML, CSS and JavaScript with no libraries an
 - Home screen views (grid button, top right): covers on shelves, spines on shelves (blurred cover behind a bold title, thickness from file size), stacked on their sides, large covers, one at a time sideways, and one at a time up and down. Each shelf view comes in Small, Medium and Large.
 - Drag to reorder in the shelf, stack and large-cover views: mouse drag on a laptop, press and hold then drag on a phone.
 - Book menu: right-click a book, or press and hold without moving on a phone. Open, choose or restore the cover, export, import or clear that book's reading data, or remove it.
-- Tap a book to read. Tap the right third for the next page, the left third for the previous page, the middle for controls. Swipes work too.
+- Tap a book to read. Tap the right third for the next page, the left third for the previous page, the middle for controls. Swipes work too. On a laptop the controls also appear when the mouse is near the top or bottom edge; the chapter, page and percentage are shown there, so the page itself is all text.
+- Page turning: Pages, or Scroll for one continuous scroll with a trackpad, mouse wheel or finger. Chapters join on as you scroll.
 - Per book: reading position, bookmarks (with the first words of the page) and a theme. Reading data can be cleared from the reader's Aa panel.
 - Covers: tap Edit on the bookcase, then tap a book to choose any image (photo library, camera or file) as its cover. The reader's Aa panel has the same option, plus a way back to the book's own cover.
-- Themes: Plain (black, off-white), Neon Rain, Deep Space, Old Realm, Gothic, Noir, Grove. A theme is guessed from the book's title and subject tags when it is added, and can be changed per book.
+- Themes: Plain (black, off-white), Neon Rain, Deep Space, Old Realm, Gothic, Noir, Grove. A theme is guessed from the book's title and subject tags when it is added, and can be changed per book. Background: Black in the Aa panel keeps a theme's fonts and colours on a plain black background, for every book.
 
 ## Keyboard
 
@@ -21,7 +22,7 @@ A small offline EPUB reader. Plain HTML, CSS and JavaScript with no libraries an
 | + / - | Text size |
 | Esc | Close panel, then controls, then back to the bookcase |
 
-The mouse wheel or trackpad also turns pages.
+The mouse wheel or trackpad also turns pages. In Scroll mode, Up and Down scroll a little and the page keys scroll a screen.
 
 ## Where things are stored
 
@@ -61,10 +62,10 @@ Needs iOS 16.4 or later (for the built-in decompression used to read EPUB files)
 
 Push changes to `main` and GitHub Pages republishes in a minute or two. Each installed copy picks up the new version by itself:
 
-1. The next time the app is opened with a connection, it starts with the version it already has and downloads the new files in the background.
-2. The launch after that uses the new version.
+1. The next time the app is opened with a connection, it starts with the version it already has and downloads the complete new version in the background.
+2. The launch after that uses the new version. Old and new files are never mixed.
 
-Books, covers and reading data are kept through updates. The version number is shown in the "..." menu, so you can check which one a device is running; bump `BC.VERSION` in `js/util.js` with each change. Anyone else using the same address gets updates the same way.
+Books, covers and reading data are kept through updates. The version number is shown in the "..." menu, so you can check which one a device is running. With each change, bump `BC.VERSION` in `js/util.js` and `CACHE` in `sw.js`; devices only download a new version when `sw.js` changes. Anyone else using the same address gets updates the same way.
 
 ## Files
 

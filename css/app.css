@@ -314,21 +314,10 @@ body.drop-hover #library { outline: 1px dashed var(--muted); outline-offset: -10
 }
 .theme-bg, .fx { position: absolute; inset: 0; pointer-events: none; }
 
-.reader-meta {
-  position: absolute; left: 50%; transform: translateX(-50%);
-  width: var(--frame-w, 90vw);
-  display: flex; justify-content: space-between; gap: 16px;
-  font: 500 11px/1.2 var(--ui-font); letter-spacing: 0.06em;
-  color: var(--muted); pointer-events: none; white-space: nowrap;
-}
-.reader-meta span { overflow: hidden; text-overflow: ellipsis; }
-#reader-head { top: calc(var(--safe-t) + 22px); justify-content: center; }
-#reader-foot { bottom: calc(var(--safe-b) + 14px); }
-
 #page-frame {
   position: absolute;
-  top: calc(var(--safe-t) + 52px);
-  bottom: calc(var(--safe-b) + 40px);
+  top: calc(var(--safe-t) + 30px);
+  bottom: calc(var(--safe-b) + 30px);
   left: 50%; transform: translateX(-50%);
   width: var(--frame-w, 90vw);
   overflow: hidden;
@@ -343,11 +332,22 @@ body.drop-hover #library { outline: 1px dashed var(--muted); outline-offset: -10
 
 #ribbon {
   position: absolute; top: 0; right: calc(50% - var(--frame-w, 90vw) / 2 - 2px);
-  width: 14px; height: calc(var(--safe-t) + 40px);
+  width: 16px; height: calc(var(--safe-t) + 22px);
   background: var(--accent);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
   opacity: 0.9; pointer-events: none;
 }
+
+#reader.flow-scroll #page-frame {
+  top: 0; bottom: 0; left: 0; right: 0; width: auto; transform: none;
+  overflow-x: hidden; overflow-y: auto; overflow-anchor: none;
+  touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  padding: calc(var(--safe-t) + 30px) 0 calc(var(--safe-b) + 30vh);
+  -webkit-mask-image: linear-gradient(transparent calc(var(--safe-t) + 4px), #000 calc(var(--safe-t) + 34px), #000 calc(100% - var(--safe-b) - 34px), transparent calc(100% - var(--safe-b) - 4px));
+  mask-image: linear-gradient(transparent calc(var(--safe-t) + 4px), #000 calc(var(--safe-t) + 34px), #000 calc(100% - var(--safe-b) - 34px), transparent calc(100% - var(--safe-b) - 4px));
+}
+#reader.flow-scroll #page-content { height: auto; margin: 0 auto; transition: none; }
+.bc-sec + .bc-sec { margin-top: 2.5em; padding-top: 2.5em; border-top: 1px solid var(--faint); }
 
 /* Chapter typography */
 

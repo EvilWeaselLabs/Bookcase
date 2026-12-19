@@ -1,6 +1,6 @@
 'use strict';
 
-// Paged reader: one chapter at a time laid out in CSS columns, one column (or two when wide) per page.
+// Reader with two modes: pages (one chapter in CSS columns, one or two columns per page) or continuous scroll.
 BC.Reader = (function () {
   const h = BC.h;
   const S = BC.settings;
@@ -17,9 +17,13 @@ BC.Reader = (function () {
   let swipeUntil = 0;
   let touch = null;
   let wheelAt = 0;
+  let uiByHover = false;
+  let hoverHide = 0;
+  let scrollRaf = 0;
+  let flowLoading = false;
 
   function init() {
-    for (const id of ['reader', 'page-frame', 'page-content', 'status-chapter', 'status-percent', 'status-page', 'ribbon',
+    for (const id of ['reader', 'page-frame', 'page-content', 'ribbon',
       'reader-ui', 'ui-title', 'scrub', 'scrub-label', 'panel', 'panel-tabs', 'panel-body', 'book-css', 'btn-mark']) {
       el[id.replace(/-(\w)/g, (m, c) => c.toUpperCase())] = document.getElementById(id);
     }
@@ -31,6 +35,12 @@ BC.Reader = (function () {
     el.reader.addEventListener('touchstart', onTouchStart, { passive: true });
     el.reader.addEventListener('touchend', onTouchEnd, { passive: true });
     el.reader.addEventListener('wheel', onWheel, { passive: true });
+    el.reader.addEventListener('pointermove', onHover);
+    el.pageFrame.addEventListener('scroll', () => {
+      if (!isFlow()) return;
+      if (scrollRaf) return;
+      scrollRaf = setTimeout(() => { scrollRaf = 0; onFlowScroll(); }, 60);
+    }, { passive: true });
     document.addEventListener('keydown', onKey);
 
     document.getElementById('btn-back').onclick = () => BC.App.closeBook();
@@ -121,12 +131,28 @@ BC.Reader = (function () {
       const built = await buildChapter(cur.epub.spine[i].path);
       if (token !== loadToken || !cur) return;
       cur.ch = i;
+      cur.css = new Map([[i, built.css]]);
       el.bookCss.textContent = built.css;
-      built.nodes.append(h('span', { class: 'bc-end' }));
-      el.pageContent.replaceChildren(built.nodes);
+      if (isFlow()) {
+        el.pageContent.replaceChildren(section(i, built.nodes));
+      } else {
+        built.nodes.append(h('span', { class: 'bc-end' }));
+        el.pageContent.replaceChildren(built.nodes);
+        el.pageFrame.scrollTop = 0;
+      }
       await imagesReady(el.pageContent);
       if (token !== loadToken || !cur) return;
       layout();
+      if (isFlow()) {
+        const sec = sectionFor(i);
+        let top = secTop(sec);
+        if (target.page === 'last') top = secTop(sec) + sec.offsetHeight - el.pageFrame.clientHeight;
+        else if (target.frag) top = offsetOfFragment(target.frag, sec);
+        else if (target.fraction) top = secTop(sec) + target.fraction * sec.offsetHeight;
+        el.pageFrame.scrollTop = Math.max(0, top);
+        onFlowScroll();
+        return;
+      }
       let page = 0;
       if (target.page === 'last') page = cur.pages - 1;
       else if (target.frag) page = pageOfFragment(target.frag);
@@ -265,14 +291,30 @@ BC.Reader = (function () {
     const vw = window.innerWidth;
     const margin = vw < 600 ? 22 : 48;
     const avail = vw - margin * 2;
+    const c = el.pageContent;
+    if (isFlow()) {
+      const fw = Math.floor(Math.min(avail, 680));
+      el.reader.style.setProperty('--frame-w', fw + 'px');
+      c.style.width = fw + 'px';
+      c.style.columnCount = 'auto';
+      c.style.columnWidth = 'auto';
+      c.style.columnGap = '';
+      c.style.transform = '';
+      c.classList.remove('spread');
+      c.style.setProperty('--page-h', Math.floor(el.pageFrame.clientHeight * 0.9) + 'px');
+      cur.page = 0;
+      cur.pages = 1;
+      return;
+    }
     const cols = S.spread && avail >= 960 ? 2 : 1;
     const gap = cols === 2 ? 72 : 48;
-    const colW = cols === 2 ? Math.min((avail - gap) / 2, 560) : Math.min(avail, 680);
-    const w = Math.floor(cols * colW + (cols - 1) * gap);
+    const colW = Math.floor(cols === 2 ? Math.min((avail - gap) / 2, 560) : Math.min(avail, 680));
+    const w = cols * colW + (cols - 1) * gap;
 
     el.reader.style.setProperty('--frame-w', w + 'px');
-    const c = el.pageContent;
     c.style.width = w + 'px';
+    // Safari ignores a column count of 1 unless a column width is also given.
+    c.style.columnWidth = colW + 'px';
     c.style.columnCount = cols;
     c.style.columnGap = gap + 'px';
     c.classList.toggle('spread', cols === 2);
@@ -286,6 +328,13 @@ BC.Reader = (function () {
 
   function relayout() {
     if (!cur || cur.ch < 0) return;
+    if (isFlow()) {
+      const ch = cur.ch, fr = cur.fraction || 0;
+      layout();
+      const sec = sectionFor(ch);
+      if (sec) el.pageFrame.scrollTop = secTop(sec) + fr * sec.offsetHeight;
+      return;
+    }
     const fraction = cur.page / cur.pages;
     layout();
     show(Math.round(fraction * cur.pages), false);
@@ -302,13 +351,17 @@ BC.Reader = (function () {
   }
 
   function next() {
-    if (!cur || busy) return;
+    if (!cur) return;
+    if (isFlow()) { el.pageFrame.scrollBy({ top: el.pageFrame.clientHeight * 0.9, behavior: 'smooth' }); return; }
+    if (busy) return;
     if (cur.page < cur.pages - 1) show(cur.page + 1, true);
     else if (cur.ch < cur.epub.spine.length - 1) loadChapter(cur.ch + 1, { page: 0 });
   }
 
   function prev() {
-    if (!cur || busy) return;
+    if (!cur) return;
+    if (isFlow()) { el.pageFrame.scrollBy({ top: -el.pageFrame.clientHeight * 0.9, behavior: 'smooth' }); return; }
+    if (busy) return;
     if (cur.page > 0) show(cur.page - 1, true);
     else if (cur.ch > 0) loadChapter(cur.ch - 1, { page: 'last' });
   }
@@ -324,6 +377,13 @@ BC.Reader = (function () {
   }
 
   function goToPath(path, frag) {
+    if (isFlow()) {
+      const i = cur.epub.spine.findIndex(s => s.path === path);
+      const sec = sectionFor(i);
+      if (sec) el.pageFrame.scrollTop = frag ? offsetOfFragment(frag, sec) : secTop(sec);
+      else if (i >= 0) loadChapter(i, { frag });
+      return;
+    }
     if (path === cur.epub.spine[cur.ch].path) { show(pageOfFragment(frag), false); return; }
     const i = cur.epub.spine.findIndex(s => s.path === path);
     if (i >= 0) loadChapter(i, { frag });
@@ -332,7 +392,8 @@ BC.Reader = (function () {
   function percent() {
     if (!cur || cur.ch < 0) return 0;
     const size = cur.epub.spine[cur.ch].size;
-    return Math.min(1, (cur.cum[cur.ch] + ((cur.page + 1) / cur.pages) * size) / cur.total);
+    const end = isFlow() ? Math.min(1, (cur.fraction || 0) + (cur.viewFraction || 0)) : (cur.page + 1) / cur.pages;
+    return Math.min(1, (cur.cum[cur.ch] + end * size) / cur.total);
   }
 
   function chapterAt(p) {
@@ -344,7 +405,8 @@ BC.Reader = (function () {
 
   function jumpToPercent(p) {
     const at = chapterAt(p);
-    if (at.ch === cur.ch) show(Math.floor(at.fraction * cur.pages), false);
+    if (isFlow()) loadChapter(at.ch, { fraction: at.fraction });
+    else if (at.ch === cur.ch) show(Math.floor(at.fraction * cur.pages), false);
     else loadChapter(at.ch, { fraction: at.fraction });
   }
 
@@ -354,12 +416,12 @@ BC.Reader = (function () {
 
   function updateStatus() {
     const p = percent();
-    el.statusChapter.textContent = cur.labels[cur.ch];
-    el.statusPercent.textContent = Math.floor(p * 100) + '%';
-    el.statusPage.textContent = (cur.page + 1) + ' / ' + cur.pages;
-    const start = (cur.cum[cur.ch] + (cur.page / cur.pages) * cur.epub.spine[cur.ch].size) / cur.total;
+    const start = (cur.cum[cur.ch] + frac() * cur.epub.spine[cur.ch].size) / cur.total;
     el.scrub.value = Math.round(start * 1000);
-    el.scrubLabel.textContent = cur.labels[cur.ch] + '  \u00b7  ' + Math.floor(p * 100) + '%';
+    const parts = [cur.labels[cur.ch]];
+    if (!isFlow()) parts.push('Page ' + (cur.page + 1) + ' of ' + cur.pages);
+    parts.push(Math.floor(p * 100) + '%');
+    el.scrubLabel.textContent = parts.join('  \u00b7  ');
     const marked = !!currentMark();
     el.ribbon.hidden = !marked;
     el.btnMark.classList.toggle('on', marked);
@@ -369,7 +431,7 @@ BC.Reader = (function () {
 
   function savePosition() {
     if (!cur) return;
-    cur.state.position = { chapter: cur.ch, fraction: cur.page / cur.pages, percent: percent(), updatedAt: Date.now() };
+    cur.state.position = { chapter: cur.ch, fraction: frac(), percent: percent(), updatedAt: Date.now() };
     cur.state.updatedAt = Date.now();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flushSave, 400);
@@ -381,6 +443,10 @@ BC.Reader = (function () {
   }
 
   function currentMark() {
+    if (isFlow()) {
+      const f = cur.fraction || 0, vf = cur.viewFraction || 0.1;
+      return cur.state.bookmarks.find(b => b.chapter === cur.ch && b.fraction >= f - 0.001 && b.fraction < f + vf * 0.5);
+    }
     return cur.state.bookmarks.find(b => b.chapter === cur.ch && Math.round(b.fraction * cur.pages) === cur.page);
   }
 
@@ -394,7 +460,7 @@ BC.Reader = (function () {
       cur.state.bookmarks.push({
         id: Date.now(),
         chapter: cur.ch,
-        fraction: cur.page / cur.pages,
+        fraction: frac(),
         percent: percent(),
         label: cur.labels[cur.ch],
         snippet: snippetOnPage()
@@ -411,13 +477,16 @@ BC.Reader = (function () {
   // First words visible on the current page.
   function snippetOnPage() {
     const fr = el.pageFrame.getBoundingClientRect();
+    const flow = isFlow();
+    const visible = r => flow ? r.bottom > fr.top + 1 && r.top < fr.bottom - 1 : r.right > fr.left + 1 && r.left < fr.right - 1;
+    const beforeView = r => flow ? r.bottom <= fr.top + 1 : r.right <= fr.left + 1;
     const walker = document.createTreeWalker(el.pageContent, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
     for (let t = walker.nextNode(); t; t = walker.nextNode()) {
       if (!t.nodeValue.trim()) continue;
       range.selectNodeContents(t);
       const rects = Array.from(range.getClientRects());
-      if (!rects.some(r => r.right > fr.left + 1 && r.left < fr.right - 1)) continue;
+      if (!rects.some(visible)) continue;
       // Narrow down to the first visible character.
       let lo = 0, hi = t.nodeValue.length - 1;
       while (lo < hi) {
@@ -425,7 +494,7 @@ BC.Reader = (function () {
         range.setStart(t, mid);
         range.setEnd(t, mid + 1);
         const r = range.getBoundingClientRect();
-        if (r.right <= fr.left + 1) lo = mid + 1; else hi = mid;
+        if (beforeView(r)) lo = mid + 1; else hi = mid;
       }
       const s = t.nodeValue.slice(lo).replace(/\s+/g, ' ').trim();
       return s.length > 90 ? s.slice(0, 90).replace(/\s\S*$/, '') + '...' : s;
@@ -484,7 +553,7 @@ BC.Reader = (function () {
   }
 
   function onWheel(e) {
-    if (!cur || !el.panel.hidden || e.target.closest('#panel')) return;
+    if (!cur || isFlow() || !el.panel.hidden || e.target.closest('#panel')) return;
     const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
     if (Math.abs(d) < 20 || Date.now() - wheelAt < 350) return;
     wheelAt = Date.now();
@@ -504,6 +573,8 @@ BC.Reader = (function () {
       next();
     } else if (k === 'ArrowLeft' || k === 'PageUp' || (k === ' ' && e.shiftKey) || k === 'k') {
       prev();
+    } else if (isFlow() && (k === 'ArrowDown' || k === 'ArrowUp')) {
+      el.pageFrame.scrollBy({ top: k === 'ArrowDown' ? 80 : -80 });
     } else if (k === 'b') {
       toggleBookmark();
     } else if (k === 't') {
@@ -518,8 +589,116 @@ BC.Reader = (function () {
     e.preventDefault();
   }
 
-  function showUI() { el.readerUi.hidden = false; updateStatus(); }
-  function hideUI() { el.readerUi.hidden = true; }
+  function showUI() { el.readerUi.hidden = false; uiByHover = false; updateStatus(); }
+  function hideUI() { el.readerUi.hidden = true; uiByHover = false; clearTimeout(hoverHide); }
+
+  // Mouse near the top or bottom edge shows the bars; moving away hides them again.
+  function onHover(e) {
+    if (e.pointerType !== 'mouse' || !cur || !el.panel.hidden || e.buttons) return;
+    const edge = 70;
+    const nearEdge = e.clientY < edge || e.clientY > window.innerHeight - edge;
+    if (nearEdge || e.target.closest('.ui-top, .ui-bottom')) {
+      clearTimeout(hoverHide);
+      if (el.readerUi.hidden) { showUI(); uiByHover = true; }
+    } else if (uiByHover && !el.readerUi.hidden) {
+      clearTimeout(hoverHide);
+      hoverHide = setTimeout(() => { if (uiByHover) hideUI(); }, 450);
+    }
+  }
+
+  // Continuous scroll.
+
+  function isFlow() { return S.flow === 'scroll'; }
+
+  // Position within the current chapter, 0 to 1.
+  function frac() { return isFlow() ? cur.fraction || 0 : cur.page / cur.pages; }
+
+  function section(i, nodes) { return h('section', { class: 'bc-sec', 'data-ch': String(i) }, nodes); }
+  // Section top in the scroll frame's coordinates.
+  function secTop(sec) { return el.pageContent.offsetTop + sec.offsetTop; }
+  function sectionFor(i) { return el.pageContent.querySelector('.bc-sec[data-ch="' + i + '"]'); }
+
+  function offsetOfFragment(frag, sec) {
+    let target = null;
+    try { target = sec.querySelector('#' + CSS.escape(frag)); } catch (e) { target = null; }
+    if (!target) return secTop(sec);
+    return target.getBoundingClientRect().top - el.pageFrame.getBoundingClientRect().top + el.pageFrame.scrollTop - 12;
+  }
+
+  function onFlowScroll() {
+    if (!cur || !isFlow()) return;
+    const f = el.pageFrame;
+    const secs = el.pageContent.querySelectorAll('.bc-sec');
+    if (!secs.length) return;
+    let sec = secs[0];
+    for (const s of secs) if (secTop(s) <= f.scrollTop + 1) sec = s;
+    cur.ch = +sec.dataset.ch;
+    cur.fraction = Math.max(0, Math.min(0.999, (f.scrollTop - secTop(sec)) / Math.max(1, sec.offsetHeight)));
+    cur.viewFraction = f.clientHeight / Math.max(1, sec.offsetHeight);
+    updateStatus();
+    savePosition();
+    if (f.scrollHeight - f.scrollTop - f.clientHeight < f.clientHeight * 1.5) extendFlow(1);
+    else if (f.scrollTop < f.clientHeight) extendFlow(-1);
+  }
+
+  // Adds the next (dir 1) or previous (dir -1) chapter to the scroll, keeping the view still.
+  async function extendFlow(dir) {
+    if (flowLoading) return;
+    const secs = el.pageContent.querySelectorAll('.bc-sec');
+    const edge = dir > 0 ? secs[secs.length - 1] : secs[0];
+    const i = +edge.dataset.ch + dir;
+    if (i < 0 || i >= cur.epub.spine.length) return;
+    flowLoading = true;
+    const token = loadToken;
+    try {
+      const built = await buildChapter(cur.epub.spine[i].path);
+      if (token !== loadToken || !cur || !isFlow()) return;
+      cur.css.set(i, built.css);
+      el.bookCss.textContent = Array.from(cur.css.values()).join('\n');
+      const sec = section(i, built.nodes);
+      const f = el.pageFrame;
+      if (dir > 0) {
+        el.pageContent.append(sec);
+      } else {
+        const h0 = f.scrollHeight;
+        el.pageContent.prepend(sec);
+        f.scrollTop += f.scrollHeight - h0;
+        const h1 = f.scrollHeight;
+        await imagesReady(sec);
+        f.scrollTop += f.scrollHeight - h1;
+      }
+      trimFlow(dir);
+    } finally {
+      flowLoading = false;
+    }
+  }
+
+  // Keeps at most four chapters in the scroll.
+  function trimFlow(dir) {
+    const secs = el.pageContent.querySelectorAll('.bc-sec');
+    if (secs.length <= 4) return;
+    const f = el.pageFrame;
+    if (dir > 0) {
+      const shift = secs[1].offsetTop - secs[0].offsetTop;
+      cur.css.delete(+secs[0].dataset.ch);
+      secs[0].remove();
+      f.scrollTop -= shift;
+    } else {
+      const last = secs[secs.length - 1];
+      cur.css.delete(+last.dataset.ch);
+      last.remove();
+    }
+  }
+
+  function setFlow(v) {
+    if (v === (isFlow() ? 'scroll' : 'pages')) return;
+    const ch = cur.ch, fr = frac();
+    S.flow = v;
+    S.save();
+    applySettings();
+    loadChapter(ch, { fraction: fr });
+    renderPanel();
+  }
 
   // Settings.
 
@@ -528,6 +707,9 @@ BC.Reader = (function () {
     el.reader.style.setProperty('--align', S.align === 'justify' ? 'justify' : 'left');
     el.reader.classList.toggle('font-serif', S.font === 'serif');
     el.reader.classList.toggle('font-sans', S.font === 'sans');
+    el.reader.classList.toggle('flow-scroll', isFlow());
+    el.reader.classList.toggle('bg-black', S.bg === 'black');
+    setThemeColour();
   }
 
   function changeSetting(fn) {
@@ -623,6 +805,12 @@ BC.Reader = (function () {
   }
 
   function goToBookmark(b) {
+    if (isFlow()) {
+      const sec = sectionFor(b.chapter);
+      if (sec) el.pageFrame.scrollTop = secTop(sec) + b.fraction * sec.offsetHeight;
+      else loadChapter(b.chapter, { fraction: b.fraction });
+      return;
+    }
     if (b.chapter === cur.ch) show(Math.round(b.fraction * cur.pages), false);
     else loadChapter(b.chapter, { fraction: b.fraction });
   }
@@ -634,6 +822,8 @@ BC.Reader = (function () {
 
   function settingsPanel() {
     return [
+      h('div', { class: 'section-label', text: 'Page turning' }),
+      seg([['pages', 'Pages'], ['scroll', 'Scroll']], isFlow() ? 'scroll' : 'pages', setFlow),
       h('div', { class: 'section-label', text: 'Text size' }),
       h('div', { class: 'seg' },
         h('button', { text: 'A-', 'aria-label': 'Smaller text', onclick: () => setScale(S.scale - 0.1) }),
@@ -641,10 +831,12 @@ BC.Reader = (function () {
         h('button', { text: 'A+', 'aria-label': 'Larger text', onclick: () => setScale(S.scale + 0.1) })),
       h('div', { class: 'section-label', text: 'Typeface' }),
       seg([['theme', 'Theme'], ['serif', 'Serif'], ['sans', 'Sans']], S.font, v => changeSetting(() => { S.font = v; })),
+      h('div', { class: 'section-label', text: 'Background' }),
+      seg([['theme', 'Theme'], ['black', 'Black']], S.bg === 'black' ? 'black' : 'theme', v => changeSetting(() => { S.bg = v; })),
       h('div', { class: 'section-label', text: 'Alignment' }),
       seg([['left', 'Left'], ['justify', 'Justified']], S.align, v => changeSetting(() => { S.align = v; })),
-      h('div', { class: 'section-label', text: 'Wide screens' }),
-      seg([[true, 'Two pages'], [false, 'One page']], S.spread, v => changeSetting(() => { S.spread = v; })),
+      !isFlow() && h('div', { class: 'section-label', text: 'Wide screens' }),
+      !isFlow() && seg([[true, 'Two pages'], [false, 'One page']], S.spread, v => changeSetting(() => { S.spread = v; })),
       h('div', { class: 'section-label', text: 'Theme for this book' }),
       h('div', { class: 'theme-grid' }, BC.Themes.list.map(t =>
         h('button', { class: 'theme-tile' + (t.id === (cur.rec.theme || 'plain') ? ' on' : ''), 'data-theme': t.id, onclick: () => setTheme(t.id) },
