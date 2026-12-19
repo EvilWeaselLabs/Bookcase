@@ -1,0 +1,177 @@
+/* Each theme sets colours and fonts, plus two optional decoration layers (.fx-a, .fx-b) behind the text. */
+
+[data-theme="plain"] {
+  --bg: #000; --fg: #e6e1d6; --muted: #8a857b; --faint: #26241f; --accent: #e6e1d6; --heading: #e6e1d6;
+  --panel: rgba(12, 12, 11, 0.88); --panel-solid: #0c0c0b;
+  --body-font: "Iowan Old Style", "Palatino", "Palatino Linotype", Georgia, serif;
+  --head-font: var(--body-font);
+}
+
+/* Neon Rain: cyberpunk city at night. */
+[data-theme="neon"] {
+  --bg: #04050a; --fg: #dde6ee; --muted: #6b7a92; --faint: #1a2032; --accent: #ff2a6d; --heading: #3fe6f2;
+  --panel: rgba(6, 8, 18, 0.88); --panel-solid: #070912;
+  --body-font: "Avenir Next", "Helvetica Neue", system-ui, sans-serif;
+  --head-font: "SF Mono", Menlo, ui-monospace, monospace;
+}
+[data-theme="neon"] > .theme-bg {
+  background:
+    radial-gradient(110% 55% at 100% 0%, rgba(255, 42, 109, 0.16), transparent 60%),
+    radial-gradient(90% 55% at 0% 100%, rgba(5, 217, 232, 0.13), transparent 60%),
+    var(--bg);
+}
+[data-theme="neon"] > .theme-bg > .fx-a {
+  opacity: 0.55;
+  background-image:
+    radial-gradient(1px 26px at 50% 50%, rgba(150, 205, 255, 0.5), transparent),
+    radial-gradient(1px 40px at 50% 50%, rgba(255, 120, 190, 0.35), transparent),
+    radial-gradient(1px 18px at 50% 50%, rgba(150, 205, 255, 0.4), transparent);
+  background-size: 97px 190px, 151px 290px, 61px 150px;
+  animation: bc-rain 1.4s linear infinite;
+}
+[data-theme="neon"] > .theme-bg > .fx-b {
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 3px);
+}
+[data-theme="neon"] .bc-chapter h1, [data-theme="neon"] .bc-chapter h2, [data-theme="neon"] .bc-chapter h3 {
+  text-transform: uppercase; letter-spacing: 0.06em; font-weight: 400;
+  text-shadow: 0 0 14px rgba(63, 230, 242, 0.45);
+}
+@keyframes bc-rain {
+  from { background-position: 0 0, 40px 0, 20px 0; }
+  to { background-position: 0 190px, 40px 290px, 20px 150px; }
+}
+
+/* Old Realm: candlelit fantasy. */
+[data-theme="realm"] {
+  --bg: #0c0906; --fg: #e9ddc1; --muted: #8f7f62; --faint: #2c2317; --accent: #c9a54e; --heading: #d6b25e;
+  --panel: rgba(18, 13, 8, 0.9); --panel-solid: #120d08;
+  --body-font: "Palatino", "Palatino Linotype", "Book Antiqua", "Iowan Old Style", Georgia, serif;
+  --head-font: var(--body-font);
+}
+[data-theme="realm"] > .theme-bg {
+  background: radial-gradient(ellipse at 50% 38%, #1c150c 0%, #0c0906 58%, #040302 100%);
+}
+[data-theme="realm"] > .theme-bg > .fx-a {
+  background: radial-gradient(70% 45% at 50% 0%, rgba(214, 170, 80, 0.10), transparent 70%);
+  animation: bc-flicker 5s ease-in-out infinite;
+}
+[data-theme="realm"] > .theme-bg > .fx-b {
+  inset: calc(var(--safe-t) + 10px) calc(var(--safe-r) + 10px) calc(var(--safe-b) + 10px) calc(var(--safe-l) + 10px);
+  border: 1px solid rgba(201, 165, 78, 0.16);
+  outline: 1px solid rgba(201, 165, 78, 0.08); outline-offset: 4px;
+  border-radius: 3px;
+}
+.theme-tile[data-theme="realm"] > .theme-bg > .fx-b { inset: 5px; outline-offset: 2px; }
+[data-theme="realm"] .bc-chapter h1, [data-theme="realm"] .bc-chapter h2, [data-theme="realm"] .bc-chapter h3 {
+  font-variant: small-caps; letter-spacing: 0.05em; text-align: center; font-weight: 400;
+}
+@keyframes bc-flicker { 0%, 100% { opacity: 1; } 40% { opacity: 0.75; } 55% { opacity: 0.95; } 70% { opacity: 0.8; } }
+
+/* Noir: rain-streaked office, blinds and film grain. */
+[data-theme="noir"] {
+  --bg: #0a0a0a; --fg: #dcdbd6; --muted: #7a7974; --faint: #262624; --accent: #e3d9bb; --heading: #f0ede4;
+  --panel: rgba(14, 14, 14, 0.9); --panel-solid: #0e0e0e;
+  --body-font: "Baskerville", "Baskerville Old Face", Georgia, serif;
+  --head-font: "American Typewriter", "Courier New", Courier, monospace;
+}
+[data-theme="noir"] > .theme-bg { background: linear-gradient(180deg, #121212 0%, #050505 100%); }
+[data-theme="noir"] > .theme-bg > .fx-a {
+  background: repeating-linear-gradient(-32deg, rgba(255, 255, 255, 0.04) 0 24px, transparent 24px 56px);
+  -webkit-mask-image: radial-gradient(70% 60% at 90% 10%, #000, transparent);
+  mask-image: radial-gradient(70% 60% at 90% 10%, #000, transparent);
+}
+[data-theme="noir"] > .theme-bg > .fx-b {
+  inset: -50%;
+  opacity: 0.07;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation: bc-grain 0.9s steps(4) infinite;
+}
+@keyframes bc-grain {
+  0% { transform: translate(0, 0); } 25% { transform: translate(-3%, 2%); }
+  50% { transform: translate(2%, -3%); } 75% { transform: translate(-2%, -1%); } 100% { transform: translate(0, 0); }
+}
+
+/* Deep Space: drifting starfield. */
+[data-theme="void"] {
+  --bg: #02030a; --fg: #dde3f0; --muted: #6c7590; --faint: #171c2e; --accent: #8fb4ff; --heading: #b9cdff;
+  --panel: rgba(5, 7, 18, 0.88); --panel-solid: #060814;
+  --body-font: "Avenir Next", "Helvetica Neue", system-ui, sans-serif;
+  --head-font: "Futura", "Avenir Next", "Century Gothic", sans-serif;
+}
+[data-theme="void"] > .theme-bg {
+  background:
+    radial-gradient(80% 50% at 85% 5%, rgba(80, 110, 255, 0.13), transparent 70%),
+    radial-gradient(60% 45% at 5% 95%, rgba(150, 80, 255, 0.10), transparent 70%),
+    var(--bg);
+}
+[data-theme="void"] > .theme-bg > .fx-a, [data-theme="void"] > .theme-bg > .fx-b {
+  background-image:
+    radial-gradient(1px 1px at 20px 30px, rgba(255, 255, 255, 0.8), transparent),
+    radial-gradient(1px 1px at 140px 80px, rgba(255, 255, 255, 0.6), transparent),
+    radial-gradient(1.5px 1.5px at 90px 190px, rgba(200, 215, 255, 0.8), transparent),
+    radial-gradient(1px 1px at 230px 140px, rgba(255, 255, 255, 0.5), transparent),
+    radial-gradient(1px 1px at 270px 260px, rgba(255, 240, 220, 0.7), transparent);
+  background-size: 300px 300px;
+}
+[data-theme="void"] > .theme-bg > .fx-a { animation: bc-drift 120s linear infinite; }
+[data-theme="void"] > .theme-bg > .fx-b {
+  background-size: 470px 470px; opacity: 0.6;
+  animation: bc-drift-slow 220s linear infinite, bc-twinkle 6s ease-in-out infinite;
+}
+[data-theme="void"] .bc-chapter h1, [data-theme="void"] .bc-chapter h2, [data-theme="void"] .bc-chapter h3 {
+  text-transform: uppercase; letter-spacing: 0.16em; font-weight: 400; font-size: 1.05em;
+}
+@keyframes bc-drift { to { background-position: -300px 150px; } }
+@keyframes bc-drift-slow { to { background-position: -470px 235px; } }
+@keyframes bc-twinkle { 0%, 100% { opacity: 0.6; } 50% { opacity: 0.25; } }
+
+/* Gothic: crimson dark with slow fog. */
+[data-theme="gothic"] {
+  --bg: #070405; --fg: #e5dad6; --muted: #85716d; --faint: #2a1a1c; --accent: #c4313f; --heading: #e0c9c4;
+  --panel: rgba(14, 7, 8, 0.9); --panel-solid: #0e0708;
+  --body-font: "Baskerville", "Baskerville Old Face", Georgia, serif;
+  --head-font: "Didot", "Bodoni 72", "Baskerville", serif;
+}
+[data-theme="gothic"] > .theme-bg {
+  background: radial-gradient(ellipse at 50% 45%, #13080a 0%, #070405 55%, #000 100%);
+  box-shadow: inset 0 0 160px rgba(120, 10, 22, 0.35);
+}
+[data-theme="gothic"] > .theme-bg > .fx-a {
+  inset: -20%;
+  background:
+    radial-gradient(40% 30% at 30% 80%, rgba(180, 160, 170, 0.06), transparent 70%),
+    radial-gradient(45% 30% at 75% 90%, rgba(180, 160, 170, 0.05), transparent 70%);
+  animation: bc-fog 40s ease-in-out infinite alternate;
+}
+[data-theme="gothic"] .bc-chapter h1, [data-theme="gothic"] .bc-chapter h2, [data-theme="gothic"] .bc-chapter h3 {
+  font-style: italic; font-weight: 400; letter-spacing: 0.02em;
+}
+@keyframes bc-fog { to { transform: translate(8%, -4%); } }
+
+/* Grove: deep forest with dappled light. */
+[data-theme="grove"] {
+  --bg: #050906; --fg: #e1e7d9; --muted: #76846c; --faint: #1b2619; --accent: #9cc27a; --heading: #c3dba9;
+  --panel: rgba(7, 12, 8, 0.9); --panel-solid: #080d09;
+  --body-font: "Iowan Old Style", "Palatino", Georgia, serif;
+  --head-font: "Hoefler Text", "Garamond", "Iowan Old Style", serif;
+}
+[data-theme="grove"] > .theme-bg {
+  background:
+    radial-gradient(120% 70% at 50% 115%, rgba(60, 100, 40, 0.22), transparent 60%),
+    linear-gradient(#060b07, #030503);
+}
+[data-theme="grove"] > .theme-bg > .fx-a {
+  inset: -20%;
+  background:
+    radial-gradient(18% 14% at 20% 15%, rgba(220, 240, 170, 0.06), transparent 70%),
+    radial-gradient(14% 12% at 70% 25%, rgba(220, 240, 170, 0.05), transparent 70%),
+    radial-gradient(20% 15% at 45% 60%, rgba(220, 240, 170, 0.035), transparent 70%);
+  animation: bc-fog 30s ease-in-out infinite alternate;
+}
+
+/* Typeface overrides from the reader settings win over the theme's fonts. */
+#reader.font-serif { --body-font: "Iowan Old Style", "Palatino", Georgia, serif; }
+#reader.font-sans { --body-font: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", sans-serif; }
+
+#reader.no-motion .fx, .theme-tile .fx { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .fx { animation: none !important; } }

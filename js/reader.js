@@ -1,0 +1,664 @@
+'use strict';
+
+// Paged reader: one chapter at a time laid out in CSS columns, one column (or two when wide) per page.
+BC.Reader = (function () {
+  const h = BC.h;
+  const S = BC.settings;
+  const XLINK = 'http://www.w3.org/1999/xlink';
+  const KILL = 'script,style,link,meta,title,base,iframe,object,embed,form,input,button,textarea,select';
+  const KEEP_CSS = ['font-style', 'font-weight', 'font-variant', 'text-transform', 'text-align', 'vertical-align'];
+
+  let el = {};
+  let cur = null;
+  let loadToken = 0;
+  let busy = false;
+  let saveTimer = 0;
+  let panelTab = null;
+  let swipeUntil = 0;
+  let touch = null;
+  let wheelAt = 0;
+
+  function init() {
+    for (const id of ['reader', 'page-frame', 'page-content', 'status-chapter', 'status-percent', 'status-page', 'ribbon',
+      'reader-ui', 'ui-title', 'scrub', 'scrub-label', 'panel', 'panel-tabs', 'panel-body', 'book-css', 'btn-mark']) {
+      el[id.replace(/-(\w)/g, (m, c) => c.toUpperCase())] = document.getElementById(id);
+    }
+
+    el.reader.addEventListener('click', onTap);
+    for (const c of [el.panel, el.readerUi.querySelector('.ui-top'), el.readerUi.querySelector('.ui-bottom')]) {
+      c.addEventListener('click', e => e.stopPropagation());
+    }
+    el.reader.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.reader.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.reader.addEventListener('wheel', onWheel, { passive: true });
+    document.addEventListener('keydown', onKey);
+
+    document.getElementById('btn-back').onclick = () => BC.App.closeBook();
+    document.getElementById('btn-toc').onclick = () => openPanel('contents');
+    document.getElementById('btn-settings').onclick = () => openPanel('settings');
+    document.getElementById('panel-close').onclick = closePanel;
+    el.btnMark.onclick = toggleBookmark;
+    el.scrub.addEventListener('input', () => { el.scrubLabel.textContent = scrubText(el.scrub.value / 1000); });
+    el.scrub.addEventListener('change', () => jumpToPercent(el.scrub.value / 1000));
+
+    let t = 0;
+    window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(relayout, 150); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
+    window.addEventListener('pagehide', flushSave);
+  }
+
+  // Opening and closing.
+
+  async function open(rec) {
+    const file = await BC.DB.get('files', rec.id);
+    if (!file) throw new Error('Stored copy is missing; remove and add the book again');
+    const zip = new BC.Zip(new Uint8Array(file.buf));
+    const epub = await BC.Epub.parse(zip);
+    const state = (await BC.DB.get('state', rec.id)) || { id: rec.id, position: null, bookmarks: [] };
+    state.bookmarks = state.bookmarks || [];
+
+    const cum = [];
+    let total = 0;
+    for (const s of epub.spine) { cum.push(total); total += s.size; }
+
+    cur = { rec, zip, epub, state, cum, total, ch: -1, page: 0, pages: 1, step: 1, urls: new Map(), sheets: new Map(), labels: chapterLabels(epub, rec.title) };
+
+    el.reader.dataset.theme = rec.theme || 'plain';
+    el.uiTitle.textContent = rec.title;
+    el.pageContent.setAttribute('lang', epub.meta.language || 'en');
+    applySettings();
+    hideUI();
+    closePanel();
+    el.reader.hidden = false;
+    document.body.classList.add('reading');
+    setThemeColour();
+
+    const pos = state.position;
+    const ch = pos ? Math.min(Math.max(0, pos.chapter | 0), epub.spine.length - 1) : 0;
+    try {
+      await loadChapter(ch, { fraction: pos ? pos.fraction : 0 });
+    } catch (err) {
+      close();
+      throw err;
+    }
+  }
+
+  function close() {
+    flushSave();
+    loadToken++;
+    if (cur) for (const u of cur.urls.values()) URL.revokeObjectURL(u);
+    cur = null;
+    el.pageContent.replaceChildren();
+    el.bookCss.textContent = '';
+    el.reader.hidden = true;
+    document.body.classList.remove('reading');
+    document.querySelector('meta[name="theme-color"]').setAttribute('content', '#000000');
+  }
+
+  function isOpen() { return !!cur; }
+
+  function chapterLabels(epub, title) {
+    const labels = new Array(epub.spine.length).fill(null);
+    for (const t of epub.toc) {
+      const i = epub.spine.findIndex(s => s.path === t.path);
+      if (i >= 0 && labels[i] == null) labels[i] = t.label;
+    }
+    let last = title;
+    for (let i = 0; i < labels.length; i++) {
+      if (labels[i] == null) labels[i] = last;
+      else last = labels[i];
+    }
+    return labels;
+  }
+
+  // Chapter loading.
+
+  async function loadChapter(i, target) {
+    const token = ++loadToken;
+    busy = true;
+    try {
+      const built = await buildChapter(cur.epub.spine[i].path);
+      if (token !== loadToken || !cur) return;
+      cur.ch = i;
+      el.bookCss.textContent = built.css;
+      built.nodes.append(h('span', { class: 'bc-end' }));
+      el.pageContent.replaceChildren(built.nodes);
+      await imagesReady(el.pageContent);
+      if (token !== loadToken || !cur) return;
+      layout();
+      let page = 0;
+      if (target.page === 'last') page = cur.pages - 1;
+      else if (target.frag) page = pageOfFragment(target.frag);
+      else if (target.fraction) page = Math.round(target.fraction * cur.pages);
+      show(page, false);
+    } finally {
+      if (token === loadToken) busy = false;
+    }
+  }
+
+  async function buildChapter(path) {
+    const text = await cur.zip.text(path);
+    let doc = new DOMParser().parseFromString(text, 'application/xhtml+xml');
+    if (doc.getElementsByTagName('parsererror').length) doc = new DOMParser().parseFromString(text, 'text/html');
+
+    let css = '';
+    for (const link of doc.querySelectorAll('link')) {
+      if (/stylesheet/i.test(link.getAttribute('rel') || '') && link.getAttribute('href')) {
+        css += await sheetFor(BC.Epub.resolve(path, link.getAttribute('href')).path);
+      }
+    }
+    for (const st of doc.querySelectorAll('style')) css += scopeCss(st.textContent);
+
+    const body = doc.body || doc.getElementsByTagNameNS('*', 'body')[0] || doc.documentElement;
+    await transform(body, path);
+    const frag = document.createDocumentFragment();
+    for (const n of Array.from(body.childNodes)) frag.append(document.importNode(n, true));
+    return { nodes: frag, css };
+  }
+
+  async function transform(root, path) {
+    root.querySelectorAll(KILL).forEach(n => n.remove());
+    for (const n of Array.from(root.querySelectorAll('*'))) {
+      for (const a of Array.from(n.attributes)) {
+        const name = a.name.toLowerCase();
+        if (name.startsWith('on')) n.removeAttribute(a.name);
+        else if (name === 'style') {
+          const s = cleanStyle(a.value);
+          if (s) n.setAttribute('style', s); else n.removeAttribute('style');
+        }
+      }
+      const tag = n.localName;
+      if (tag === 'img') {
+        n.removeAttribute('srcset');
+        n.setAttribute('draggable', 'false');
+        if (n.getAttribute('src')) n.setAttribute('src', await resourceUrl(path, n.getAttribute('src')));
+      } else if (tag === 'image') {
+        const href = n.getAttributeNS(XLINK, 'href') || n.getAttribute('href');
+        if (href) {
+          const u = await resourceUrl(path, href);
+          n.setAttributeNS(XLINK, 'xlink:href', u);
+          n.setAttribute('href', u);
+        }
+      } else if (tag === 'a' && n.getAttribute('href')) {
+        const href = n.getAttribute('href');
+        if (/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+          if (/^javascript:/i.test(href)) n.removeAttribute('href');
+          else { n.setAttribute('target', '_blank'); n.setAttribute('rel', 'noopener'); }
+        } else {
+          const r = BC.Epub.resolve(path, href);
+          n.setAttribute('data-bc-path', r.path || path);
+          n.setAttribute('data-bc-frag', r.frag);
+          n.setAttribute('href', '#');
+        }
+      } else if (tag === 'video' || tag === 'audio') {
+        n.removeAttribute('autoplay');
+      }
+    }
+  }
+
+  function cleanStyle(value) {
+    return value.split(';').map(d => {
+      const i = d.indexOf(':');
+      if (i < 0) return null;
+      const p = d.slice(0, i).trim().toLowerCase();
+      const v = d.slice(i + 1).trim();
+      if (!KEEP_CSS.includes(p)) return null;
+      if (p === 'text-align' && !/center|right|end/i.test(v)) return null;
+      return p + ':' + v;
+    }).filter(Boolean).join(';');
+  }
+
+  async function sheetFor(path) {
+    if (!cur.sheets.has(path)) {
+      let out = '';
+      if (cur.zip.has(path)) { try { out = scopeCss(await cur.zip.text(path)); } catch (e) { out = ''; } }
+      cur.sheets.set(path, out);
+    }
+    return cur.sheets.get(path);
+  }
+
+  // Keeps only a few structural properties from the book's CSS, scoped to the chapter.
+  function scopeCss(text) {
+    if (typeof CSSStyleSheet === 'undefined' || !('replaceSync' in CSSStyleSheet.prototype)) return '';
+    const sheet = new CSSStyleSheet();
+    try { sheet.replaceSync(text.replace(/@import[^;]*;/g, '')); } catch (e) { return ''; }
+    let out = '';
+    for (const r of sheet.cssRules) {
+      if (!r.selectorText || !r.style) continue;
+      const decl = [];
+      for (const p of KEEP_CSS) {
+        const v = r.style.getPropertyValue(p);
+        if (!v || (p === 'text-align' && !/center|right|end/i.test(v))) continue;
+        decl.push(p + ':' + v);
+      }
+      if (!decl.length) continue;
+      const sel = r.selectorText.split(',').map(s => {
+        s = s.trim().replace(/^(html|body)\b\s*/i, '');
+        return s ? '.bc-chapter ' + s : '.bc-chapter';
+      }).join(',');
+      out += sel + '{' + decl.join(';') + '}\n';
+    }
+    return out;
+  }
+
+  async function resourceUrl(base, href) {
+    if (/^(data|blob):/i.test(href)) return href;
+    const path = BC.Epub.resolve(base, href).path;
+    if (!cur.urls.has(path)) {
+      if (!cur.zip.has(path)) return '';
+      cur.urls.set(path, URL.createObjectURL(await cur.zip.blob(path, BC.mime(path))));
+    }
+    return cur.urls.get(path);
+  }
+
+  function imagesReady(root) {
+    const waits = Array.from(root.querySelectorAll('img'))
+      .filter(i => !i.complete)
+      .map(i => new Promise(r => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); }));
+    return Promise.race([Promise.all(waits), new Promise(r => setTimeout(r, 1500))]);
+  }
+
+  // Layout and paging.
+
+  function layout() {
+    const vw = window.innerWidth;
+    const margin = vw < 600 ? 22 : 48;
+    const avail = vw - margin * 2;
+    const cols = S.spread && avail >= 960 ? 2 : 1;
+    const gap = cols === 2 ? 72 : 48;
+    const colW = cols === 2 ? Math.min((avail - gap) / 2, 560) : Math.min(avail, 680);
+    const w = Math.floor(cols * colW + (cols - 1) * gap);
+
+    el.reader.style.setProperty('--frame-w', w + 'px');
+    const c = el.pageContent;
+    c.style.width = w + 'px';
+    c.style.columnCount = cols;
+    c.style.columnGap = gap + 'px';
+    c.classList.toggle('spread', cols === 2);
+    c.style.setProperty('--page-h', Math.floor(el.pageFrame.clientHeight * 0.94) + 'px');
+    cur.step = w + gap;
+
+    const end = c.querySelector('.bc-end');
+    const offset = end ? end.getBoundingClientRect().left - c.getBoundingClientRect().left : 0;
+    cur.pages = Math.max(1, Math.floor((offset + 1) / cur.step) + 1);
+  }
+
+  function relayout() {
+    if (!cur || cur.ch < 0) return;
+    const fraction = cur.page / cur.pages;
+    layout();
+    show(Math.round(fraction * cur.pages), false);
+  }
+
+  function show(page, animate) {
+    cur.page = Math.max(0, Math.min(cur.pages - 1, page));
+    const c = el.pageContent;
+    if (!animate) c.style.transition = 'none';
+    c.style.transform = 'translate3d(' + (-cur.page * cur.step) + 'px,0,0)';
+    if (!animate) { void c.offsetWidth; c.style.transition = ''; }
+    updateStatus();
+    savePosition();
+  }
+
+  function next() {
+    if (!cur || busy) return;
+    if (cur.page < cur.pages - 1) show(cur.page + 1, true);
+    else if (cur.ch < cur.epub.spine.length - 1) loadChapter(cur.ch + 1, { page: 0 });
+  }
+
+  function prev() {
+    if (!cur || busy) return;
+    if (cur.page > 0) show(cur.page - 1, true);
+    else if (cur.ch > 0) loadChapter(cur.ch - 1, { page: 'last' });
+  }
+
+  function pageOfFragment(frag) {
+    if (!frag) return 0;
+    let target = null;
+    try { target = el.pageContent.querySelector('#' + CSS.escape(frag)); } catch (e) { target = null; }
+    if (!target) target = el.pageContent.querySelector('[name="' + frag.replace(/"/g, '') + '"]');
+    if (!target) return 0;
+    const off = target.getBoundingClientRect().left - el.pageContent.getBoundingClientRect().left;
+    return Math.max(0, Math.floor((off + 1) / cur.step));
+  }
+
+  function goToPath(path, frag) {
+    if (path === cur.epub.spine[cur.ch].path) { show(pageOfFragment(frag), false); return; }
+    const i = cur.epub.spine.findIndex(s => s.path === path);
+    if (i >= 0) loadChapter(i, { frag });
+  }
+
+  function percent() {
+    if (!cur || cur.ch < 0) return 0;
+    const size = cur.epub.spine[cur.ch].size;
+    return Math.min(1, (cur.cum[cur.ch] + ((cur.page + 1) / cur.pages) * size) / cur.total);
+  }
+
+  function chapterAt(p) {
+    const pos = p * cur.total;
+    let i = cur.cum.length - 1;
+    while (i > 0 && cur.cum[i] > pos) i--;
+    return { ch: i, fraction: Math.max(0, Math.min(0.999, (pos - cur.cum[i]) / cur.epub.spine[i].size)) };
+  }
+
+  function jumpToPercent(p) {
+    const at = chapterAt(p);
+    if (at.ch === cur.ch) show(Math.floor(at.fraction * cur.pages), false);
+    else loadChapter(at.ch, { fraction: at.fraction });
+  }
+
+  function scrubText(p) {
+    return cur ? cur.labels[chapterAt(p).ch] + '  \u00b7  ' + Math.round(p * 100) + '%' : '';
+  }
+
+  function updateStatus() {
+    const p = percent();
+    el.statusChapter.textContent = cur.labels[cur.ch];
+    el.statusPercent.textContent = Math.floor(p * 100) + '%';
+    el.statusPage.textContent = (cur.page + 1) + ' / ' + cur.pages;
+    const start = (cur.cum[cur.ch] + (cur.page / cur.pages) * cur.epub.spine[cur.ch].size) / cur.total;
+    el.scrub.value = Math.round(start * 1000);
+    el.scrubLabel.textContent = cur.labels[cur.ch] + '  \u00b7  ' + Math.floor(p * 100) + '%';
+    const marked = !!currentMark();
+    el.ribbon.hidden = !marked;
+    el.btnMark.classList.toggle('on', marked);
+  }
+
+  // Reading state.
+
+  function savePosition() {
+    if (!cur) return;
+    cur.state.position = { chapter: cur.ch, fraction: cur.page / cur.pages, percent: percent(), updatedAt: Date.now() };
+    cur.state.updatedAt = Date.now();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flushSave, 400);
+  }
+
+  function flushSave() {
+    clearTimeout(saveTimer);
+    if (cur && cur.state.position) BC.DB.put('state', cur.state).catch(() => {});
+  }
+
+  function currentMark() {
+    return cur.state.bookmarks.find(b => b.chapter === cur.ch && Math.round(b.fraction * cur.pages) === cur.page);
+  }
+
+  function toggleBookmark() {
+    if (!cur) return;
+    const existing = currentMark();
+    if (existing) {
+      cur.state.bookmarks = cur.state.bookmarks.filter(b => b !== existing);
+      BC.toast('Bookmark removed');
+    } else {
+      cur.state.bookmarks.push({
+        id: Date.now(),
+        chapter: cur.ch,
+        fraction: cur.page / cur.pages,
+        percent: percent(),
+        label: cur.labels[cur.ch],
+        snippet: snippetOnPage()
+      });
+      cur.state.bookmarks.sort((a, b) => a.chapter - b.chapter || a.fraction - b.fraction);
+      BC.toast('Bookmarked');
+    }
+    updateStatus();
+    savePosition();
+    flushSave();
+    if (panelTab === 'bookmarks') renderPanel();
+  }
+
+  // First words visible on the current page.
+  function snippetOnPage() {
+    const fr = el.pageFrame.getBoundingClientRect();
+    const walker = document.createTreeWalker(el.pageContent, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      if (!t.nodeValue.trim()) continue;
+      range.selectNodeContents(t);
+      const rects = Array.from(range.getClientRects());
+      if (!rects.some(r => r.right > fr.left + 1 && r.left < fr.right - 1)) continue;
+      // Narrow down to the first visible character.
+      let lo = 0, hi = t.nodeValue.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        range.setStart(t, mid);
+        range.setEnd(t, mid + 1);
+        const r = range.getBoundingClientRect();
+        if (r.right <= fr.left + 1) lo = mid + 1; else hi = mid;
+      }
+      const s = t.nodeValue.slice(lo).replace(/\s+/g, ' ').trim();
+      return s.length > 90 ? s.slice(0, 90).replace(/\s\S*$/, '') + '...' : s;
+    }
+    return '';
+  }
+
+  async function clearReadingData() {
+    if (!confirm('Clear bookmarks and reading position for "' + cur.rec.title + '"?')) return;
+    cur.state = { id: cur.rec.id, position: null, bookmarks: [] };
+    clearTimeout(saveTimer);
+    await BC.DB.del('state', cur.rec.id);
+    closePanel();
+    hideUI();
+    await loadChapter(0, { page: 0 });
+    clearTimeout(saveTimer);
+    cur.state.position = null;
+    BC.toast('Reading data cleared');
+  }
+
+  // Input.
+
+  function onTap(e) {
+    if (!cur) return;
+    if (Date.now() < swipeUntil) return;
+    const a = e.target.closest('a');
+    if (a && el.pageContent.contains(a)) {
+      if (a.dataset.bcPath !== undefined) { e.preventDefault(); goToPath(a.dataset.bcPath, a.dataset.bcFrag); }
+      return;
+    }
+    if (!el.panel.hidden) { closePanel(); return; }
+    if (!el.readerUi.hidden) { hideUI(); return; }
+    const x = e.clientX / window.innerWidth;
+    if (x < 0.3) prev();
+    else if (x > 0.7) next();
+    else showUI();
+  }
+
+  function onTouchStart(e) {
+    if (e.touches.length !== 1 || e.target.closest('#panel, #reader-ui .ui-top, #reader-ui .ui-bottom')) { touch = null; return; }
+    touch = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+  }
+
+  function onTouchEnd(e) {
+    if (!touch) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touch.x;
+    const dy = t.clientY - touch.y;
+    const quick = Date.now() - touch.t < 700;
+    touch = null;
+    if (quick && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      swipeUntil = Date.now() + 400;
+      if (!el.panel.hidden || !el.readerUi.hidden) return;
+      if (dx < 0) next(); else prev();
+    }
+  }
+
+  function onWheel(e) {
+    if (!cur || !el.panel.hidden || e.target.closest('#panel')) return;
+    const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (Math.abs(d) < 20 || Date.now() - wheelAt < 350) return;
+    wheelAt = Date.now();
+    if (d > 0) next(); else prev();
+  }
+
+  function onKey(e) {
+    if (!cur || e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if (k === 'Escape') {
+      if (!el.panel.hidden) closePanel();
+      else if (!el.readerUi.hidden) hideUI();
+      else BC.App.closeBook();
+    } else if (!el.panel.hidden) {
+      return;
+    } else if (k === 'ArrowRight' || k === 'PageDown' || (k === ' ' && !e.shiftKey) || k === 'j') {
+      next();
+    } else if (k === 'ArrowLeft' || k === 'PageUp' || (k === ' ' && e.shiftKey) || k === 'k') {
+      prev();
+    } else if (k === 'b') {
+      toggleBookmark();
+    } else if (k === 't') {
+      openPanel('contents');
+    } else if (k === '+' || k === '=') {
+      setScale(S.scale + 0.1);
+    } else if (k === '-') {
+      setScale(S.scale - 0.1);
+    } else {
+      return;
+    }
+    e.preventDefault();
+  }
+
+  function showUI() { el.readerUi.hidden = false; updateStatus(); }
+  function hideUI() { el.readerUi.hidden = true; }
+
+  // Settings.
+
+  function applySettings() {
+    el.reader.style.setProperty('--font-scale', S.scale);
+    el.reader.style.setProperty('--align', S.align === 'justify' ? 'justify' : 'left');
+    el.reader.classList.toggle('font-serif', S.font === 'serif');
+    el.reader.classList.toggle('font-sans', S.font === 'sans');
+    el.reader.classList.toggle('no-motion', !S.motion);
+  }
+
+  function changeSetting(fn) {
+    fn();
+    S.save();
+    applySettings();
+    requestAnimationFrame(relayout);
+    renderPanel();
+  }
+
+  function setScale(v) {
+    changeSetting(() => { S.scale = Math.round(Math.max(0.7, Math.min(1.8, v)) * 10) / 10; });
+  }
+
+  function setTheme(id) {
+    cur.rec.theme = id;
+    el.reader.dataset.theme = id;
+    setThemeColour();
+    BC.DB.put('books', cur.rec).catch(() => {});
+    requestAnimationFrame(relayout);
+    renderPanel();
+  }
+
+  function setThemeColour() {
+    const bg = getComputedStyle(el.reader).getPropertyValue('--bg').trim() || '#000000';
+    document.querySelector('meta[name="theme-color"]').setAttribute('content', bg);
+  }
+
+  // Side panel.
+
+  function openPanel(tab) {
+    panelTab = tab === 'settings' ? 'settings' : (tab || 'contents');
+    el.panel.hidden = false;
+    renderPanel();
+  }
+
+  function closePanel() {
+    el.panel.hidden = true;
+    panelTab = null;
+  }
+
+  function renderPanel() {
+    if (!cur || el.panel.hidden) return;
+    const tabs = panelTab === 'settings' ? [['settings', 'Text & theme']] : [['contents', 'Contents'], ['bookmarks', 'Bookmarks']];
+    el.panelTabs.replaceChildren(...tabs.map(([id, label]) =>
+      h('button', { class: id === panelTab ? 'on' : '', text: label, onclick: () => { panelTab = id; renderPanel(); } })));
+    const body = panelTab === 'contents' ? contentsPanel() : panelTab === 'bookmarks' ? bookmarksPanel() : settingsPanel();
+    el.panelBody.replaceChildren(...body);
+  }
+
+  function contentsPanel() {
+    const entries = cur.epub.toc.length
+      ? cur.epub.toc
+      : cur.epub.spine.map((s, i) => ({ label: 'Section ' + (i + 1), path: s.path, frag: '', depth: 0 }));
+    let currentDone = false;
+    const items = entries.map(t => {
+      const i = cur.epub.spine.findIndex(s => s.path === t.path);
+      return h('button', {
+        class: 'list-item' + (i === cur.ch && !currentDone && (currentDone = true) ? ' current' : ''),
+        style: '--depth:' + Math.min(t.depth, 4),
+        text: t.label,
+        onclick: () => { closePanel(); hideUI(); goToPath(t.path, t.frag); }
+      });
+    });
+    setTimeout(() => { const c = el.panelBody.querySelector('.current'); if (c) c.scrollIntoView({ block: 'center' }); }, 0);
+    return items;
+  }
+
+  function bookmarksPanel() {
+    const marked = !!currentMark();
+    const out = [h('div', { class: 'danger-row', style: 'padding-top:14px' },
+      h('button', { text: marked ? 'Remove bookmark on this page' : 'Bookmark this page', onclick: toggleBookmark }))];
+    if (!cur.state.bookmarks.length) {
+      out.push(h('div', { class: 'panel-note', text: 'No bookmarks yet. Tap the ribbon icon, or press B on a keyboard, to mark a page.' }));
+      return out;
+    }
+    out.push(h('div', { class: 'section-label', text: cur.state.bookmarks.length + ' bookmark' + (cur.state.bookmarks.length > 1 ? 's' : '') }));
+    for (const b of cur.state.bookmarks) {
+      out.push(h('div', { class: 'mark-row' },
+        h('button', {
+          class: 'list-item',
+          onclick: () => { closePanel(); hideUI(); goToBookmark(b); }
+        }, b.snippet ? '"' + b.snippet + '"' : b.label, h('small', { text: b.label + '  \u00b7  ' + Math.floor((b.percent || 0) * 100) + '%' })),
+        h('button', {
+          class: 'icon-btn', 'aria-label': 'Delete bookmark', html: BC.icon('close'),
+          onclick: () => {
+            cur.state.bookmarks = cur.state.bookmarks.filter(x => x !== b);
+            updateStatus(); savePosition(); flushSave(); renderPanel();
+          }
+        })));
+    }
+    return out;
+  }
+
+  function goToBookmark(b) {
+    if (b.chapter === cur.ch) show(Math.round(b.fraction * cur.pages), false);
+    else loadChapter(b.chapter, { fraction: b.fraction });
+  }
+
+  function seg(options, value, onPick) {
+    return h('div', { class: 'seg' }, options.map(([v, label]) =>
+      h('button', { class: v === value ? 'on' : '', text: label, onclick: () => onPick(v) })));
+  }
+
+  function settingsPanel() {
+    return [
+      h('div', { class: 'section-label', text: 'Text size' }),
+      h('div', { class: 'seg' },
+        h('button', { text: 'A-', 'aria-label': 'Smaller text', onclick: () => setScale(S.scale - 0.1) }),
+        h('div', { class: 'seg-value', text: Math.round(S.scale * 100) + '%' }),
+        h('button', { text: 'A+', 'aria-label': 'Larger text', onclick: () => setScale(S.scale + 0.1) })),
+      h('div', { class: 'section-label', text: 'Typeface' }),
+      seg([['theme', 'Theme'], ['serif', 'Serif'], ['sans', 'Sans']], S.font, v => changeSetting(() => { S.font = v; })),
+      h('div', { class: 'section-label', text: 'Alignment' }),
+      seg([['left', 'Left'], ['justify', 'Justified']], S.align, v => changeSetting(() => { S.align = v; })),
+      h('div', { class: 'section-label', text: 'Wide screens' }),
+      seg([[true, 'Two pages'], [false, 'One page']], S.spread, v => changeSetting(() => { S.spread = v; })),
+      h('div', { class: 'section-label', text: 'Background motion' }),
+      seg([[true, 'On'], [false, 'Off']], S.motion, v => changeSetting(() => { S.motion = v; })),
+      h('div', { class: 'section-label', text: 'Theme for this book' }),
+      h('div', { class: 'theme-grid' }, BC.Themes.list.map(t =>
+        h('button', { class: 'theme-tile' + (t.id === (cur.rec.theme || 'plain') ? ' on' : ''), 'data-theme': t.id, onclick: () => setTheme(t.id) },
+          h('div', { class: 'theme-bg', 'aria-hidden': 'true' }, h('div', { class: 'fx fx-a' }), h('div', { class: 'fx fx-b' })),
+          h('span', { class: 'tile-aa', text: 'Aa' }),
+          h('span', { class: 'tile-name', text: t.name })))),
+      h('div', { class: 'section-label', text: 'This book' }),
+      h('div', { class: 'danger-row' },
+        h('button', { text: 'Clear reading data (position and bookmarks)', onclick: clearReadingData }),
+        h('button', { class: 'warn', text: 'Remove from bookcase', onclick: () => BC.App.removeBook(cur.rec.id) }))
+    ];
+  }
+
+  return { init, open, close, isOpen };
+})();
