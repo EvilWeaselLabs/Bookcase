@@ -1,7 +1,7 @@
 'use strict';
 window.BC = window.BC || {};
 
-BC.VERSION = '1.1';
+BC.VERSION = '1.2';
 
 // Small DOM builder: h('div', {class: 'x', onclick: fn}, child, 'text').
 BC.h = function (tag, props, ...kids) {
@@ -18,7 +18,7 @@ BC.h = function (tag, props, ...kids) {
       else el.setAttribute(k, v === true ? '' : v);
     }
   }
-  for (const c of kids.flat()) if (c != null && c !== false) el.append(c);
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c);
   return el;
 };
 
@@ -29,7 +29,8 @@ BC.ICONS = {
   list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
   bookmark: '<path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/>',
   type: '<path d="M3.5 19l5-14 5 14M5.4 14h6.2M14.5 19l3.5-9 3.5 9M15.7 16h4.6"/>',
-  close: '<path d="M6 6l12 12M18 6L6 18"/>'
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  view: '<rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/>'
 };
 
 BC.icon = function (name) {
@@ -72,7 +73,7 @@ BC.mime = function (path) {
 
 BC.settings = (function () {
   const KEY = 'bookcase.settings';
-  const defaults = { scale: 1, font: 'theme', align: 'left', motion: true, spread: true };
+  const defaults = { scale: 1, font: 'theme', align: 'left', motion: true, spread: true, libView: 'shelves', libSize: 'm' };
   let s;
   try { s = Object.assign({}, defaults, JSON.parse(localStorage.getItem(KEY) || '{}')); }
   catch (e) { s = Object.assign({}, defaults); }
@@ -83,3 +84,53 @@ BC.settings = (function () {
   };
   return s;
 })();
+
+// Popup menu anchored to a button or opened at a point; one open at a time.
+BC.menu = (function () {
+  let el = null;
+
+  function close() {
+    if (el) { el.remove(); el = null; }
+  }
+
+  function open(content, at) {
+    const anchor = at instanceof Element ? at : null;
+    if (el && anchor && el.bcAnchor === anchor) { close(); return null; }
+    close();
+    el = BC.h('div', { class: 'popover', role: 'menu' }, content);
+    el.bcAnchor = anchor;
+    document.body.append(el);
+    const w = el.offsetWidth, ht = el.offsetHeight, m = 10;
+    let x, y;
+    if (anchor) {
+      const r = anchor.getBoundingClientRect();
+      x = r.right - w;
+      y = r.bottom + 6;
+    } else {
+      x = at.x;
+      y = at.y + 12;
+      if (y + ht > window.innerHeight - m) y = at.y - ht - 12;
+    }
+    el.style.left = Math.max(m, Math.min(window.innerWidth - w - m, x)) + 'px';
+    el.style.top = Math.max(m, Math.min(window.innerHeight - ht - m, y)) + 'px';
+    return el;
+  }
+
+  function fill(content) {
+    if (el) el.replaceChildren(...content.flat(Infinity).filter(c => c != null && c !== false));
+  }
+
+  document.addEventListener('pointerdown', e => {
+    if (el && !el.contains(e.target) && !(el.bcAnchor && el.bcAnchor.contains(e.target))) close();
+  }, true);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && el) { close(); e.stopPropagation(); }
+  }, true);
+  window.addEventListener('resize', close);
+
+  return { open, close, fill, isOpen: () => !!el };
+})();
+
+BC.menuItem = function (label, fn, cls) {
+  return BC.h('button', { class: cls || '', text: label, onclick: () => { BC.menu.close(); fn(); } });
+};

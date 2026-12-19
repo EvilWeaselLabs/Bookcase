@@ -2,7 +2,9 @@
 
 A small offline EPUB reader. Plain HTML, CSS and JavaScript with no libraries and no build step.
 
-- Home screen of shelves (5 to 10 books per shelf, depending on screen width). Drag to reorder: mouse drag on a laptop, press and hold then drag on a phone.
+- Home screen views (grid button, top right): covers on shelves, spines on shelves (blurred cover behind a bold title, thickness from file size), stacked on their sides, large covers, one at a time sideways, and one at a time up and down. Each shelf view comes in Small, Medium and Large.
+- Drag to reorder in the shelf, stack and large-cover views: mouse drag on a laptop, press and hold then drag on a phone.
+- Book menu: right-click a book, or press and hold without moving on a phone. Open, choose or restore the cover, export, import or clear that book's reading data, or remove it.
 - Tap a book to read. Tap the right third for the next page, the left third for the previous page, the middle for controls. Swipes work too.
 - Per book: reading position, bookmarks (with the first words of the page) and a theme. Reading data can be cleared from the reader's Aa panel.
 - Covers: tap Edit on the bookcase, then tap a book to choose any image (photo library, camera or file) as its cover. The reader's Aa panel has the same option, plus a way back to the book's own cover.
@@ -28,7 +30,7 @@ When you add an EPUB, the app copies the file into the browser's own storage (In
 - Your original EPUB files are never changed. Keep them wherever you like (for example an iCloud Drive folder) as the master copies.
 - Removing a book deletes only the app's copy and its reading data.
 - Each device (and each browser, and each address the app is opened from) has its own separate library.
-- There is no syncing. To carry progress between phone and laptop, use the menu (three dots) on the bookcase: Export reading data on one device, Import reading data on the other. Positions keep whichever is newest; bookmarks are merged. Books are matched by ID, or by title and author.
+- There is no syncing. To carry progress between phone and laptop, export on one device and import on the other. The three-dots menu exports and imports every book; a book's own menu exports and imports just that book, so other books are never touched. Positions keep whichever is newest; bookmarks are merged. Books are matched by ID, or by title and author.
 
 The app asks the browser to keep its storage persistent. On iPhone, storage for an app added to the Home Screen is not cleared automatically the way ordinary Safari website data can be.
 
