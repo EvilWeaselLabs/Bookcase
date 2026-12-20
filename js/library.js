@@ -309,8 +309,6 @@ BC.Library = (function () {
     }
     const st = states.get(b.id);
     const pct = st && st.position ? st.position.percent || 0 : 0;
-    const bar = n.querySelector('.progress');
-    if (bar) bar.style.width = (pct * 100).toFixed(1) + '%';
     const label = n.querySelector('.pct');
     if (label) label.textContent = pct ? Math.floor(pct * 100) + '% read' : 'Not started';
     return n;
@@ -329,7 +327,6 @@ BC.Library = (function () {
         : h('div', { class: 'gen-cover', style: '--hue:' + hue(b) },
           h('div', { class: 'gen-title', text: b.title }),
           h('div', { class: 'gen-author', text: b.author || '' })),
-      h('div', { class: 'progress' }),
       removeBtn(b));
   }
 
@@ -357,7 +354,6 @@ BC.Library = (function () {
           artEl(b),
           h('span', { class: kind + '-title', text: b.title }),
           b.author && h('span', { class: kind + '-author', text: surname(b.author) }),
-          h('div', { class: 'progress' }),
           removeBtn(b)));
     }
     if (m === 'grid') {
