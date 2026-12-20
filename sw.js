@@ -2,7 +2,7 @@
 
 // Offline cache for the app files; books live in IndexedDB, not here.
 // Change this with every release so the whole app is downloaded fresh and swapped in at once.
-const CACHE = 'bookcase-2.0';
+const CACHE = 'bookcase-2.1';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest',
   'css/app.css', 'css/themes.css',

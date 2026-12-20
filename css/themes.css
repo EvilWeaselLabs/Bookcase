@@ -7,9 +7,9 @@
   --head-font: var(--body-font);
 }
 
-/* Neon Rain: neon glow through orange haze over a dark city. */
+/* Neon Rain: an icy blue neon glow. */
 [data-theme="neon"] {
-  --bg: #05060c; --fg: #dfe6ee; --muted: #6f7c93; --faint: #1b2133; --accent: #ff2a6d; --heading: #3fe6f2;
+  --bg: #04070c; --fg: #dfe6ee; --muted: #6f7c93; --faint: #1b2133; --accent: #ff2a6d; --heading: #3fe6f2;
   --panel: rgba(6, 8, 18, 0.88); --panel-solid: #070912;
   --body-font: "Avenir Next", "Helvetica Neue", system-ui, sans-serif;
   --head-font: "SF Mono", Menlo, ui-monospace, monospace;
@@ -17,10 +17,10 @@
 [data-theme="neon"] > .theme-bg {
   background:
     repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 3px),
-    radial-gradient(90% 38% at 50% 108%, rgba(255, 122, 40, 0.22), transparent 70%),
-    radial-gradient(60% 50% at 100% 0%, rgba(255, 42, 109, 0.16), transparent 65%),
-    radial-gradient(55% 45% at 0% 30%, rgba(5, 217, 232, 0.10), transparent 65%),
-    linear-gradient(180deg, #070814 0%, #05060c 55%, #0c0708 100%);
+    radial-gradient(90% 70% at 0% 20%, rgba(5, 217, 232, 0.11), transparent 75%),
+    radial-gradient(90% 70% at 100% 90%, rgba(5, 217, 232, 0.07), transparent 75%),
+    linear-gradient(rgba(5, 217, 232, 0.05), rgba(5, 217, 232, 0.05)),
+    #04070c;
 }
 [data-theme="neon"] .bc-chapter h1, [data-theme="neon"] .bc-chapter h2, [data-theme="neon"] .bc-chapter h3 {
   text-transform: uppercase; letter-spacing: 0.06em; font-weight: 400;
