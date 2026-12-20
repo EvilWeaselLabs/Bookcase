@@ -124,7 +124,11 @@ BC.Epub = (function () {
     }
     toc = toc.filter(t => t.label);
 
-    return { meta, spine, toc, coverPath, opfPath };
+    const layoutMeta = all(md, 'meta').find(e => e.getAttribute('property') === 'rendition:layout');
+    const layout = layoutMeta ? layoutMeta.textContent.trim() : 'reflowable';
+    const rtl = !!spineEl && spineEl.getAttribute('page-progression-direction') === 'rtl';
+
+    return { meta, spine, toc, coverPath, opfPath, layout, rtl };
   }
 
   return { parse, resolve, dirOf };

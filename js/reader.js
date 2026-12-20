@@ -1,6 +1,6 @@
 'use strict';
 
-// Reader with two modes: pages (one chapter in CSS columns, one or two columns per page) or continuous scroll.
+// Reader with two text modes, pages (one chapter in CSS columns) or continuous scroll, plus a picture mode for comics.
 BC.Reader = (function () {
   const h = BC.h;
   const S = BC.settings;
@@ -24,9 +24,12 @@ BC.Reader = (function () {
   let tapTimer = 0;
   let lastPointer = 'mouse';
   let downAt = null;
+  let pan = null;
+  let pinch = null;
+  let lastTapAt = 0;
 
   function init() {
-    for (const id of ['reader', 'page-frame', 'page-content', 'ribbon',
+    for (const id of ['reader', 'page-frame', 'page-content', 'ribbon', 'comic-stage', 'comic-pages',
       'reader-ui', 'ui-title', 'scrub', 'scrub-label', 'panel', 'panel-tabs', 'panel-body', 'book-css', 'btn-mark']) {
       el[id.replace(/-(\w)/g, (m, c) => c.toUpperCase())] = document.getElementById(id);
     }
@@ -37,9 +40,16 @@ BC.Reader = (function () {
     }
     el.reader.addEventListener('touchstart', onTouchStart, { passive: true });
     el.reader.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.reader.addEventListener('touchmove', onTouchMove, { passive: true });
     el.reader.addEventListener('wheel', onWheel, { passive: true });
     el.reader.addEventListener('pointermove', onHover);
-    el.reader.addEventListener('pointerdown', e => { lastPointer = e.pointerType; downAt = { x: e.clientX, y: e.clientY }; }, true);
+    el.reader.addEventListener('pointermove', onPanMove);
+    window.addEventListener('pointerup', () => { pan = null; });
+    el.reader.addEventListener('pointerdown', e => {
+      lastPointer = e.pointerType;
+      downAt = { x: e.clientX, y: e.clientY };
+      if (isComic() && cur.zoom.s > 1 && e.pointerType === 'mouse' && el.comicStage.contains(e.target)) pan = { x: e.clientX, y: e.clientY, zx: cur.zoom.x, zy: cur.zoom.y };
+    }, true);
     el.pageFrame.addEventListener('scroll', () => {
       // Selecting past the page edge must not scroll the hidden columns into view.
       if (!isFlow()) { if (el.pageFrame.scrollLeft || el.pageFrame.scrollTop) el.pageFrame.scrollLeft = el.pageFrame.scrollTop = 0; return; }
@@ -68,10 +78,11 @@ BC.Reader = (function () {
     const file = await BC.DB.get('files', rec.id);
     if (!file) throw new Error('Stored copy is missing; remove and add the book again');
     const zip = new BC.Zip(new Uint8Array(file.buf));
-    const epub = await BC.Epub.parse(zip);
     const state = (await BC.DB.get('state', rec.id)) || { id: rec.id, position: null, bookmarks: [] };
     state.bookmarks = state.bookmarks || [];
     const cover = await BC.DB.get('covers', rec.id);
+    if (rec.kind === 'comic') { await openComic(rec, zip, state, !!(cover && cover.custom)); return; }
+    const epub = await BC.Epub.parse(zip);
 
     const cum = [];
     let total = 0;
@@ -103,9 +114,12 @@ BC.Reader = (function () {
     clearSelection();
     flushSave();
     loadToken++;
-    if (cur) for (const u of cur.urls.values()) URL.revokeObjectURL(u);
+    if (cur) for (const u of cur.urls.values()) Promise.resolve(u).then(x => URL.revokeObjectURL(x));
     cur = null;
     el.pageContent.replaceChildren();
+    el.comicPages.replaceChildren();
+    el.comicStage.hidden = true;
+    el.reader.classList.remove('comic');
     el.bookCss.textContent = '';
     el.reader.hidden = true;
     document.body.classList.remove('reading');
@@ -333,6 +347,7 @@ BC.Reader = (function () {
   }
 
   function relayout() {
+    if (isComic()) { comicLayout(); return; }
     if (!cur || cur.ch < 0) return;
     if (isFlow()) {
       const ch = cur.ch, fr = cur.fraction || 0;
@@ -359,6 +374,7 @@ BC.Reader = (function () {
 
   function next() {
     if (!cur) return;
+    if (isComic()) { showView(cur.v + 1); return; }
     if (isFlow()) { el.pageFrame.scrollBy({ top: el.pageFrame.clientHeight * 0.9, behavior: 'smooth' }); return; }
     if (busy) return;
     if (cur.page < cur.pages - 1) show(cur.page + 1, true);
@@ -367,6 +383,7 @@ BC.Reader = (function () {
 
   function prev() {
     if (!cur) return;
+    if (isComic()) { showView(cur.v - 1); return; }
     if (isFlow()) { el.pageFrame.scrollBy({ top: -el.pageFrame.clientHeight * 0.9, behavior: 'smooth' }); return; }
     if (busy) return;
     if (cur.page > 0) show(cur.page - 1, true);
@@ -397,6 +414,7 @@ BC.Reader = (function () {
   }
 
   function percent() {
+    if (isComic()) return (viewPages().slice(-1)[0] + 1) / cur.pages.length;
     if (!cur || cur.ch < 0) return 0;
     const size = cur.epub.spine[cur.ch].size;
     const end = isFlow() ? Math.min(1, (cur.fraction || 0) + (cur.viewFraction || 0)) : (cur.page + 1) / cur.pages;
@@ -411,6 +429,7 @@ BC.Reader = (function () {
   }
 
   function jumpToPercent(p) {
+    if (isComic()) { showPage(Math.min(cur.pages.length - 1, Math.floor(p * cur.pages.length))); return; }
     const at = chapterAt(p);
     if (isFlow()) loadChapter(at.ch, { fraction: at.fraction });
     else if (at.ch === cur.ch) show(Math.floor(at.fraction * cur.pages), false);
@@ -418,10 +437,20 @@ BC.Reader = (function () {
   }
 
   function scrubText(p) {
+    if (isComic()) return 'Page ' + (Math.min(cur.pages.length - 1, Math.floor(p * cur.pages.length)) + 1) + ' of ' + cur.pages.length;
     return cur ? cur.labels[chapterAt(p).ch] + '  \u00b7  ' + Math.round(p * 100) + '%' : '';
   }
 
   function updateStatus() {
+    if (isComic()) {
+      const vp = viewPages();
+      el.scrub.value = Math.round(vp[0] / cur.pages.length * 1000);
+      el.scrubLabel.textContent = 'Page ' + vp.map(i => i + 1).join('-') + ' of ' + cur.pages.length + '  \u00b7  ' + Math.floor(percent() * 100) + '%';
+      const marked = !!currentMark();
+      el.ribbon.hidden = !marked;
+      el.btnMark.classList.toggle('on', marked);
+      return;
+    }
     const p = percent();
     const start = (cur.cum[cur.ch] + frac() * cur.epub.spine[cur.ch].size) / cur.total;
     el.scrub.value = Math.round(start * 1000);
@@ -438,7 +467,8 @@ BC.Reader = (function () {
 
   function savePosition() {
     if (!cur) return;
-    cur.state.position = { chapter: cur.ch, fraction: frac(), percent: percent(), updatedAt: Date.now() };
+    if (isComic()) cur.state.position = { chapter: viewPages()[0], fraction: 0, percent: percent(), updatedAt: Date.now() };
+    else cur.state.position = { chapter: cur.ch, fraction: frac(), percent: percent(), updatedAt: Date.now() };
     cur.state.updatedAt = Date.now();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flushSave, 400);
@@ -450,6 +480,7 @@ BC.Reader = (function () {
   }
 
   function currentMark() {
+    if (isComic()) { const vp = viewPages(); return cur.state.bookmarks.find(b => vp.includes(b.chapter)); }
     if (isFlow()) {
       const f = cur.fraction || 0, vf = cur.viewFraction || 0.1;
       return cur.state.bookmarks.find(b => b.chapter === cur.ch && b.fraction >= f - 0.001 && b.fraction < f + vf * 0.5);
@@ -464,7 +495,10 @@ BC.Reader = (function () {
       cur.state.bookmarks = cur.state.bookmarks.filter(b => b !== existing);
       BC.toast('Bookmark removed');
     } else {
-      cur.state.bookmarks.push({
+      if (isComic()) {
+        const first = viewPages()[0];
+        cur.state.bookmarks.push({ id: Date.now(), chapter: first, fraction: 0, percent: percent(), label: 'Page ' + (first + 1), snippet: '' });
+      } else cur.state.bookmarks.push({
         id: Date.now(),
         chapter: cur.ch,
         fraction: frac(),
@@ -516,7 +550,7 @@ BC.Reader = (function () {
     await BC.DB.del('state', cur.rec.id);
     closePanel();
     hideUI();
-    await loadChapter(0, { page: 0 });
+    if (isComic()) showView(0); else await loadChapter(0, { page: 0 });
     clearTimeout(saveTimer);
     cur.state.position = null;
     BC.toast('Reading data cleared');
@@ -533,11 +567,12 @@ BC.Reader = (function () {
       return;
     }
     // A double-click or a drag ends with a click; neither should turn the page or drop the new selection.
-    if (lastPointer === 'mouse' && e.detail > 1) { clearTimeout(tapTimer); return; }
+    if (lastPointer === 'mouse' && e.detail > 1 && !isComic()) { clearTimeout(tapTimer); return; }
     if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;
     if (hasSelection()) { clearSelection(); return; }
     if (!el.panel.hidden) { closePanel(); return; }
     if (!el.readerUi.hidden) { hideUI(); return; }
+    if (isComic()) { comicTap(e); return; }
     // Mouse clicks wait briefly so a double-click can select a word instead of turning the page.
     if (lastPointer === 'mouse') {
       clearTimeout(tapTimer);
@@ -550,12 +585,23 @@ BC.Reader = (function () {
 
   function tapZone(clientX) {
     const x = clientX / window.innerWidth;
-    if (x < 0.3) prev();
-    else if (x > 0.7) next();
+    const back = isComic() && cur.rtl ? next : prev;
+    const fwd = isComic() && cur.rtl ? prev : next;
+    if (x < 0.3) back();
+    else if (x > 0.7) fwd();
     else showUI();
   }
 
   function onTouchStart(e) {
+    if (isComic() && e.touches.length === 2) {
+      const [a, b] = e.touches;
+      pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) };
+      touch = null;
+      return;
+    }
+    if (isComic() && cur.zoom.s > 1 && e.touches.length === 1) {
+      pan = { x: e.touches[0].clientX, y: e.touches[0].clientY, zx: cur.zoom.x, zy: cur.zoom.y };
+    }
     if (e.touches.length !== 1 || e.target.closest('#panel, #reader-ui .ui-top, #reader-ui .ui-bottom')) { touch = null; return; }
     touch = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
   }
@@ -568,14 +614,20 @@ BC.Reader = (function () {
     const quick = Date.now() - touch.t < 700;
     touch = null;
     if (hasSelection()) return;
+    if (isComic() && (cur.zoom.s > 1 || pinch)) { if (!e.touches.length) pinch = null; pan = null; return; }
     if (quick && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4) {
       swipeUntil = Date.now() + 400;
       if (!el.panel.hidden || !el.readerUi.hidden) return;
-      if (dx < 0) next(); else prev();
+      if ((dx < 0) !== (isComic() && cur.rtl)) next(); else prev();
     }
   }
 
   function onWheel(e) {
+    if (isComic() && el.panel.hidden && (e.ctrlKey || cur.zoom.s > 1)) {
+      if (e.ctrlKey) zoomAt(cur.zoom.s * Math.exp(-e.deltaY / 100), e.clientX, e.clientY);
+      else setZoom(cur.zoom.s, cur.zoom.x - e.deltaX, cur.zoom.y - e.deltaY);
+      return;
+    }
     if (!cur || isFlow() || !el.panel.hidden || e.target.closest('#panel')) return;
     const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
     if (Math.abs(d) < 20 || Date.now() - wheelAt < 350) return;
@@ -592,10 +644,15 @@ BC.Reader = (function () {
       else BC.App.closeBook();
     } else if (!el.panel.hidden) {
       return;
+    } else if (isComic() && cur.rtl && (k === 'ArrowLeft' || k === 'ArrowRight')) {
+      if (k === 'ArrowLeft') next(); else prev();
     } else if (k === 'ArrowRight' || k === 'PageDown' || (k === ' ' && !e.shiftKey) || k === 'j') {
       next();
     } else if (k === 'ArrowLeft' || k === 'PageUp' || (k === ' ' && e.shiftKey) || k === 'k') {
       prev();
+    } else if (isComic() && (k === '+' || k === '=' || k === '-' || k === '0')) {
+      const r = el.comicStage.getBoundingClientRect();
+      zoomAt(k === '0' ? 1 : cur.zoom.s * (k === '-' ? 0.8 : 1.25), r.left + r.width / 2, r.top + r.height / 2);
     } else if (isFlow() && (k === 'ArrowDown' || k === 'ArrowUp')) {
       el.pageFrame.scrollBy({ top: k === 'ArrowDown' ? 80 : -80 });
     } else if (k === 'b') {
@@ -643,7 +700,7 @@ BC.Reader = (function () {
 
   // Continuous scroll.
 
-  function isFlow() { return S.flow === 'scroll'; }
+  function isFlow() { return S.flow === 'scroll' && !isComic(); }
 
   // Position within the current chapter, 0 to 1.
   function frac() { return isFlow() ? cur.fraction || 0 : cur.page / cur.pages; }
@@ -738,6 +795,7 @@ BC.Reader = (function () {
   // Settings.
 
   function applySettings() {
+    el.reader.classList.toggle('comic', isComic());
     el.reader.style.setProperty('--font-scale', S.scale);
     el.reader.style.setProperty('--align', S.align === 'justify' ? 'justify' : 'left');
     el.reader.classList.toggle('font-serif', S.font === 'serif');
@@ -788,7 +846,9 @@ BC.Reader = (function () {
 
   function renderPanel() {
     if (!cur || el.panel.hidden) return;
-    const tabs = panelTab === 'settings' ? [['settings', 'Text & theme']] : [['contents', 'Contents'], ['bookmarks', 'Bookmarks']];
+    if (isComic() && panelTab === 'contents') panelTab = 'bookmarks';
+    const tabs = panelTab === 'settings' ? [['settings', isComic() ? 'Comic' : 'Text & theme']]
+      : isComic() ? [['bookmarks', 'Bookmarks']] : [['contents', 'Contents'], ['bookmarks', 'Bookmarks']];
     el.panelTabs.replaceChildren(...tabs.map(([id, label]) =>
       h('button', { class: id === panelTab ? 'on' : '', text: label, onclick: () => { panelTab = id; renderPanel(); } })));
     const body = panelTab === 'contents' ? contentsPanel() : panelTab === 'bookmarks' ? bookmarksPanel() : settingsPanel();
@@ -840,6 +900,7 @@ BC.Reader = (function () {
   }
 
   function goToBookmark(b) {
+    if (isComic()) { showPage(b.chapter); return; }
     if (isFlow()) {
       const sec = sectionFor(b.chapter);
       if (sec) el.pageFrame.scrollTop = secTop(sec) + b.fraction * sec.offsetHeight;
@@ -856,6 +917,7 @@ BC.Reader = (function () {
   }
 
   function settingsPanel() {
+    if (isComic()) return comicSettings();
     return [
       h('div', { class: 'section-label', text: 'Page turning' }),
       seg([['pages', 'Pages'], ['scroll', 'Scroll']], isFlow() ? 'scroll' : 'pages', setFlow),
@@ -882,6 +944,151 @@ BC.Reader = (function () {
       h('div', { class: 'danger-row' },
         h('button', { text: 'Choose cover image', onclick: () => BC.App.pickCover(cur.rec.id) }),
         cur.customCover && h('button', { text: "Use the book's own cover", onclick: () => BC.App.restoreCover(cur.rec.id) }),
+        h('button', { text: 'Clear reading data (position and bookmarks)', onclick: clearReadingData }),
+        h('button', { class: 'warn', text: 'Remove from bookcase', onclick: () => BC.App.removeBook(cur.rec.id) }))
+    ];
+  }
+
+  // Comics: one or two page pictures at a time, with zoom.
+
+  function isComic() { return !!(cur && cur.comic); }
+
+  async function openComic(rec, zip, state, customCover) {
+    const c = await BC.Comic.open(zip, rec);
+    cur = {
+      rec, zip, state, comic: true, pages: c.pages, rtl: rec.rtl !== undefined ? rec.rtl : c.rtl,
+      views: [], v: 0, urls: new Map(), zoom: { s: 1, x: 0, y: 0 }, customCover
+    };
+    el.reader.dataset.theme = 'plain';
+    el.uiTitle.textContent = rec.title;
+    el.comicStage.hidden = false;
+    applySettings();
+    hideUI();
+    closePanel();
+    el.reader.hidden = false;
+    document.body.classList.add('reading');
+    setThemeColour();
+    comicLayout(state.position ? state.position.chapter | 0 : 0);
+  }
+
+  // Splits the pages into views: two at a time on wide screens, with the cover on its own.
+  function comicLayout(keepPage) {
+    const page = keepPage !== undefined ? keepPage : (cur.views.length ? viewPages()[0] : 0);
+    const spread = S.comicSpread && window.innerWidth >= 900 && window.innerWidth > window.innerHeight;
+    const n = cur.pages.length;
+    cur.views = [];
+    if (spread) {
+      cur.views.push([0]);
+      for (let i = 1; i < n; i += 2) cur.views.push(i + 1 < n ? [i, i + 1] : [i]);
+    } else {
+      for (let i = 0; i < n; i++) cur.views.push([i]);
+    }
+    showPage(Math.max(0, Math.min(n - 1, page)));
+  }
+
+  function viewPages() { return cur.views[cur.v] || [0]; }
+
+  function showPage(page) { showView(Math.max(0, cur.views.findIndex(v => v.includes(page)))); }
+
+  async function pageUrl(i) {
+    if (!cur.urls.has(i)) {
+      const path = cur.pages[i];
+      cur.urls.set(i, cur.zip.blob(path, BC.mime(path)).then(b => URL.createObjectURL(b)));
+    }
+    return cur.urls.get(i);
+  }
+
+  async function showView(v) {
+    if (!cur || v < 0 || v >= cur.views.length) return;
+    cur.v = v;
+    setZoom(1, 0, 0);
+    const pages = viewPages();
+    const token = ++loadToken;
+    const urls = await Promise.all(pages.map(pageUrl));
+    if (token !== loadToken || !cur) return;
+    const imgs = urls.map((u, k) => h('img', { src: u, alt: 'Page ' + (pages[k] + 1), draggable: 'false' }));
+    if (cur.rtl) imgs.reverse();
+    el.comicPages.classList.toggle('two', imgs.length === 2);
+    el.comicPages.replaceChildren(...imgs);
+    updateStatus();
+    savePosition();
+    // Load the neighbouring pages ahead and let go of distant ones.
+    const near = new Set();
+    for (let d = -2; d <= 2; d++) for (const i of cur.views[v + d] || []) near.add(i);
+    for (const i of near) pageUrl(i);
+    for (const [i, p] of cur.urls) {
+      if (!near.has(i)) { cur.urls.delete(i); p.then(u => URL.revokeObjectURL(u)); }
+    }
+  }
+
+  // Single taps turn pages; a double tap or double-click zooms in or back out.
+  function comicTap(e) {
+    const now = Date.now();
+    const double = (lastPointer === 'mouse' && e.detail > 1) || (lastPointer !== 'mouse' && now - lastTapAt < 300);
+    lastTapAt = double ? 0 : now;
+    clearTimeout(tapTimer);
+    if (double) { zoomAt(cur.zoom.s > 1 ? 1 : 2.5, e.clientX, e.clientY); return; }
+    if (cur.zoom.s > 1) return;
+    const cx = e.clientX;
+    tapTimer = setTimeout(() => tapZone(cx), 260);
+  }
+
+  function zoomAt(s, px, py) {
+    const r = el.comicStage.getBoundingClientRect();
+    const z = cur.zoom;
+    s = Math.max(1, Math.min(5, s));
+    const lx = px - r.left, ly = py - r.top;
+    setZoom(s, lx - (lx - z.x) * (s / z.s), ly - (ly - z.y) * (s / z.s));
+  }
+
+  // Keeps the zoomed pages covering the stage.
+  function setZoom(s, x, y) {
+    const w = el.comicStage.clientWidth, hgt = el.comicStage.clientHeight;
+    if (s <= 1.001) { s = 1; x = 0; y = 0; }
+    x = Math.min(0, Math.max(w - w * s, x));
+    y = Math.min(0, Math.max(hgt - hgt * s, y));
+    cur.zoom = { s, x, y };
+    el.comicPages.style.transform = s === 1 ? '' : 'translate(' + x + 'px,' + y + 'px) scale(' + s + ')';
+    el.reader.classList.toggle('zoomed', s > 1);
+  }
+
+  function onPanMove(e) {
+    if (!pan || !isComic() || e.pointerType !== 'mouse' || !e.buttons) return;
+    setZoom(cur.zoom.s, pan.zx + e.clientX - pan.x, pan.zy + e.clientY - pan.y);
+  }
+
+  function onTouchMove(e) {
+    if (!isComic()) return;
+    if (pinch && e.touches.length === 2) {
+      const [a, b] = e.touches;
+      const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      zoomAt(cur.zoom.s * d / pinch.d, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+      pinch.d = d;
+    } else if (pan && e.touches.length === 1 && cur.zoom.s > 1) {
+      const t = e.touches[0];
+      setZoom(cur.zoom.s, pan.zx + t.clientX - pan.x, pan.zy + t.clientY - pan.y);
+    }
+  }
+
+  function setRtl(v) {
+    cur.rtl = v;
+    cur.rec.rtl = v;
+    BC.DB.put('books', cur.rec).catch(() => {});
+    showView(cur.v);
+    renderPanel();
+  }
+
+  function comicSettings() {
+    return [
+      h('div', { class: 'section-label', text: 'Reading direction' }),
+      seg([[false, 'Left to right'], [true, 'Right to left (manga)']], cur.rtl, setRtl),
+      h('div', { class: 'section-label', text: 'Wide screens' }),
+      seg([[true, 'Two pages'], [false, 'One page']], S.comicSpread, v => { S.comicSpread = v; S.save(); comicLayout(); renderPanel(); }),
+      h('div', { class: 'panel-note', text: 'Pinch, double-tap or double-click to zoom; drag to move around while zoomed.' }),
+      h('div', { class: 'section-label', text: 'This comic' }),
+      h('div', { class: 'danger-row' },
+        h('button', { text: 'Choose cover image', onclick: () => BC.App.pickCover(cur.rec.id) }),
+        cur.customCover && h('button', { text: "Use the comic's own cover", onclick: () => BC.App.restoreCover(cur.rec.id) }),
         h('button', { text: 'Clear reading data (position and bookmarks)', onclick: clearReadingData }),
         h('button', { class: 'warn', text: 'Remove from bookcase', onclick: () => BC.App.removeBook(cur.rec.id) }))
     ];

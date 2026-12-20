@@ -25,7 +25,7 @@ BC.App = (function () {
     $('cover-input').onchange = e => { if (e.target.files[0]) setCover(coverFor, e.target.files[0]); e.target.value = ''; };
     $('data-input').onchange = e => { if (e.target.files[0]) importData(e.target.files[0], importFor); e.target.value = ''; };
 
-    // Desktop: drop EPUB files anywhere on the bookcase.
+    // Desktop: drop EPUB and CBZ files anywhere on the bookcase.
     window.addEventListener('dragover', e => {
       if (readerOpen || !e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
       e.preventDefault();
@@ -92,8 +92,8 @@ BC.App = (function () {
   // Adding books.
 
   async function importFiles(list) {
-    const files = Array.from(list).filter(f => /\.epub$/i.test(f.name) || f.type === 'application/epub+zip');
-    if (!files.length) { BC.toast('No EPUB files found in that selection'); return; }
+    const files = Array.from(list).filter(f => /\.(epub|cbz)$/i.test(f.name) || f.type === 'application/epub+zip');
+    if (!files.length) { BC.toast('No EPUB or CBZ files found in that selection'); return; }
     let added = 0, skipped = 0;
     const failed = [];
     for (let i = 0; i < files.length; i++) {
@@ -118,21 +118,37 @@ BC.App = (function () {
   async function importOne(file) {
     const buf = await file.arrayBuffer();
     const zip = new BC.Zip(new Uint8Array(buf));
-    const epub = await BC.Epub.parse(zip);
-    const m = epub.meta;
+    const extra = {};
+    let m, coverPath;
+    if (!zip.has('META-INF/container.xml')) {
+      const c = await BC.Comic.fromCbz(zip, file.name);
+      m = c.meta;
+      coverPath = c.coverPath;
+      Object.assign(extra, { kind: 'comic', format: 'cbz', rtl: c.rtl, pageCount: c.pages.length });
+    } else {
+      const epub = await BC.Epub.parse(zip);
+      m = epub.meta;
+      coverPath = epub.coverPath;
+      const c = await BC.Comic.fromEpub(zip, epub);
+      if (c) {
+        coverPath = coverPath || c.pages[0];
+        Object.assign(extra, { kind: 'comic', format: 'epub', rtl: c.rtl, pageCount: c.pages.length });
+      }
+    }
     const id = 'b' + BC.hash([m.identifier, m.title, m.author].join('|')) + '-' + buf.byteLength.toString(36);
     if (await BC.DB.get('books', id)) return false;
 
     let cover = null;
-    if (epub.coverPath) {
-      try { cover = await shrinkCover(await zip.blob(epub.coverPath, BC.mime(epub.coverPath))); } catch (e) { cover = null; }
+    if (coverPath) {
+      try { cover = await shrinkCover(await zip.blob(coverPath, BC.mime(coverPath))); } catch (e) { cover = null; }
     }
     const order = (await BC.DB.all('books')).reduce((mx, b) => Math.max(mx, b.order), -1) + 1;
     await BC.DB.put('files', { id, buf });
     if (cover) await BC.DB.put('covers', { id, buf: cover.buf, type: cover.type });
     await BC.DB.put('books', {
       id, title: m.title, author: m.author, subjects: m.subjects, language: m.language,
-      theme: BC.Themes.guess(m), order, addedAt: Date.now(), size: buf.byteLength
+      theme: extra.kind === 'comic' ? 'plain' : BC.Themes.guess(m), order, addedAt: Date.now(), size: buf.byteLength,
+      ...extra
     });
     return true;
   }
@@ -174,11 +190,12 @@ BC.App = (function () {
 
   async function restoreCover(id) {
     const file = await BC.DB.get('files', id);
-    if (!file) return;
+    const rec = await BC.DB.get('books', id);
+    if (!file || !rec) return;
     const zip = new BC.Zip(new Uint8Array(file.buf));
-    const epub = await BC.Epub.parse(zip);
-    if (epub.coverPath) {
-      const cover = await shrinkCover(await zip.blob(epub.coverPath, BC.mime(epub.coverPath)));
+    const coverPath = rec.kind === 'comic' ? (await BC.Comic.open(zip, rec)).coverPath : (await BC.Epub.parse(zip)).coverPath;
+    if (coverPath) {
+      const cover = await shrinkCover(await zip.blob(coverPath, BC.mime(coverPath)));
       await BC.DB.put('covers', { id, buf: cover.buf, type: cover.type });
     } else {
       await BC.DB.del('covers', id);

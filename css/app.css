@@ -311,6 +311,19 @@ body.drop-hover #library { outline: 1px dashed var(--muted); outline-offset: -10
   user-select: none; -webkit-user-select: none;
 }
 .theme-bg, .fx { position: absolute; inset: 0; pointer-events: none; }
+#reader.comic #page-frame { display: none; }
+#comic-stage {
+  position: absolute; overflow: hidden;
+  top: calc(var(--safe-t) + 6px); bottom: calc(var(--safe-b) + 6px); left: var(--safe-l); right: var(--safe-r);
+  user-select: none; -webkit-user-select: none;
+}
+#comic-pages {
+  width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+  transform-origin: 0 0;
+}
+#comic-pages img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; -webkit-user-drag: none; }
+#comic-pages.two img { max-width: 50%; }
+#reader.zoomed { cursor: grab; }
 #page-content { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
 #page-content ::selection { background: color-mix(in srgb, var(--accent) 38%, transparent); }
 

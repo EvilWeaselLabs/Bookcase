@@ -1,11 +1,12 @@
 # Bookcase
 
-A small offline EPUB reader. Plain HTML, CSS and JavaScript with no libraries and no build step.
+A small offline reader for EPUB books and CBZ comics. Plain HTML, CSS and JavaScript with no libraries and no build step.
 
-- Home screen views (grid button, top right): large covers (the default), covers on shelves, spines on shelves (blurred cover behind a bold title, thickness from file size), stacked on their sides, large covers, one at a time sideways, and one at a time up and down. Each view with rows comes in Small, Medium and Large. Large covers and the one-at-a-time views can show the title and progress under each cover (off by default).
+- Home screen views (grid button, top right): large covers (the default), covers on shelves, spines on shelves (blurred cover behind a bold title, thickness from file size), stacked on their sides, one at a time sideways, and one at a time up and down. Each view with rows comes in Small, Medium and Large. Large covers and the one-at-a-time views can show the title and progress under each cover (off by default).
 - Drag to move books: mouse drag on a laptop, press and hold then drag on a phone. In large covers and the three shelf views a book can go on any row and in any spot along it, gaps included; an empty row appears below the last one while dragging. Each of these views keeps its own arrangement.
 - Book menu: right-click a book, or press and hold without moving on a phone. Open, choose or restore the cover, export, import or clear that book's reading data, or remove it.
 - Tap a book to read. Tap the right third for the next page, the left third for the previous page, the middle for controls. Swipes work too. On a laptop the controls also appear when the mouse is near the top or bottom edge; the chapter, page and percentage are shown there, so the page itself is all text.
+- Comics: CBZ files (a zip of page images) and EPUBs made of full-page pictures open in a picture reader. Pages show one at a time, or two side by side on a wide screen with the cover on its own. Tap or click the sides to turn pages; pinch, double-tap or double-click to zoom, and drag to move around while zoomed (trackpad pinch works on a Mac). Each comic can read left to right or right to left for manga; the direction is taken from the file when it says. Titles and writers come from a CBZ's ComicInfo.xml if it has one, otherwise from the file name. CBR and PDF are not supported: convert CBR to CBZ by re-zipping its images.
 - Words: text can be selected (press and hold on iPhone, double-click or drag on a laptop). For meanings, use the system's own Look Up, which works offline: in the iPhone menu above the selection, or by right-clicking on a Mac.
 - Page turning: Pages, or Scroll for one continuous scroll with a trackpad, mouse wheel or finger. Chapters join on as you scroll.
 - Per book: reading position, bookmarks (with the first words of the page) and a theme. Reading data can be cleared from the reader's Aa panel.
@@ -76,6 +77,7 @@ Books, covers and reading data are kept through updates. The version number is s
 | `css/app.css` | Layout, shelves, reader, panels |
 | `css/themes.css` | Theme colours, fonts and background effects |
 | `js/zip.js` | Reads the zip container of an EPUB |
+| `js/comic.js` | Reads CBZ comics and recognises picture-page EPUBs |
 | `js/epub.js` | Reads metadata, chapter order, contents and cover |
 | `js/db.js` | IndexedDB storage |
 | `js/library.js` | Shelves and drag to reorder |

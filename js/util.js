@@ -1,7 +1,7 @@
 'use strict';
 window.BC = window.BC || {};
 
-BC.VERSION = '1.9';
+BC.VERSION = '2.0';
 
 // Small DOM builder: h('div', {class: 'x', onclick: fn}, child, 'text').
 BC.h = function (tag, props, ...kids) {
@@ -73,7 +73,7 @@ BC.mime = function (path) {
 
 BC.settings = (function () {
   const KEY = 'bookcase.settings';
-  const defaults = { scale: 1, font: 'theme', align: 'left', spread: true, flow: 'pages', bg: 'theme', libView: 'grid', libSize: 'm', libText: false };
+  const defaults = { scale: 1, font: 'theme', align: 'left', spread: true, flow: 'pages', bg: 'theme', libView: 'grid', libSize: 'm', libText: false, comicSpread: true };
   let s;
   try { s = Object.assign({}, defaults, JSON.parse(localStorage.getItem(KEY) || '{}')); }
   catch (e) { s = Object.assign({}, defaults); }

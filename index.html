@@ -40,6 +40,7 @@
 <section id="reader" class="view" data-theme="plain" hidden>
   <div class="theme-bg" aria-hidden="true"><div class="fx fx-a"></div><div class="fx fx-b"></div></div>
   <div id="page-frame"><div id="page-content" class="bc-chapter"></div></div>
+  <div id="comic-stage" hidden><div id="comic-pages"></div></div>
   <div id="ribbon" hidden></div>
   <div id="reader-ui" hidden>
     <div class="ui-top">
@@ -64,7 +65,7 @@
   <style id="book-css"></style>
 </section>
 
-<input type="file" id="file-input" accept=".epub,application/epub+zip" multiple hidden>
+<input type="file" id="file-input" multiple hidden>
 <input type="file" id="cover-input" accept="image/*" hidden>
 <input type="file" id="data-input" accept=".json,application/json" hidden>
 <div id="toast" role="status" aria-live="polite" hidden></div>
@@ -72,6 +73,7 @@
 <script src="js/util.js"></script>
 <script src="js/zip.js"></script>
 <script src="js/epub.js"></script>
+<script src="js/comic.js"></script>
 <script src="js/db.js"></script>
 <script src="js/themes.js"></script>
 <script src="js/library.js"></script>
