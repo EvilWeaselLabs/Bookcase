@@ -71,7 +71,7 @@ BC.Library = (function () {
   }
 
   async function reload() {
-    books = (await BC.DB.all('books')).sort((a, b) => a.order - b.order);
+    books = (await BC.DB.all('books')).filter(b => !b.missing).sort((a, b) => a.order - b.order);
     states = new Map((await BC.DB.all('state')).map(s => [s.id, s]));
     for (const [id, url] of coverUrls) {
       if (!books.some(b => b.id === id)) { URL.revokeObjectURL(url); coverUrls.delete(id); }
@@ -317,6 +317,7 @@ BC.Library = (function () {
   }
 
   function removeBtn(b) {
+    if (b.path) return null;
     return h('button', { class: 'remove', 'aria-label': 'Remove ' + b.title, html: BC.icon('close') });
   }
 
@@ -449,13 +450,13 @@ BC.Library = (function () {
       h('div', { class: 'popover-title', text: b.title }),
       item('Open', () => BC.App.openBook(id)),
       item('Choose cover image', () => BC.App.pickCover(id)),
-      customIds.has(id) && item("Use the book's own cover", () => BC.App.restoreCover(id)),
+      customIds.has(id) && item('Restore the original cover', () => BC.App.restoreCover(id)),
       h('div', { class: 'popover-sep' }),
       item('Export reading data', () => BC.App.exportData(id)),
       item('Import reading data', () => BC.App.importDataFor(id)),
       hasData && item('Clear reading data', () => BC.App.clearData(id)),
-      h('div', { class: 'popover-sep' }),
-      item('Remove from bookcase', () => BC.App.removeBook(id), 'warn')
+      !b.path && h('div', { class: 'popover-sep' }),
+      !b.path && item('Remove from bookcase', () => BC.App.removeBook(id), 'warn')
     ], at);
   }
 

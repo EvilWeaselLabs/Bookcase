@@ -1,7 +1,7 @@
 'use strict';
 window.BC = window.BC || {};
 
-BC.VERSION = '2.1';
+BC.VERSION = '2.2';
 
 // Small DOM builder: h('div', {class: 'x', onclick: fn}, child, 'text').
 BC.h = function (tag, props, ...kids) {
@@ -29,6 +29,7 @@ BC.ICONS = {
   list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
   bookmark: '<path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/>',
   type: '<path d="M3.5 19l5-14 5 14M5.4 14h6.2M14.5 19l3.5-9 3.5 9M15.7 16h4.6"/>',
+  refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M20 3.5v4h-4"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   view: '<rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/>'
 };
@@ -69,6 +70,25 @@ BC.mime = function (path) {
     svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif',
     css: 'text/css', xhtml: 'application/xhtml+xml', html: 'text/html'
   }[ext] || 'application/octet-stream';
+};
+
+BC.ext = function (name) { const m = /\.([^./]+)$/.exec(name); return m ? m[1].toLowerCase() : ''; };
+BC.isBook = function (name) { return BC.ext(name) === 'epub' || BC.ext(name) === 'cbz'; };
+BC.isImage = function (name) { return ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(BC.ext(name)); };
+
+// A small JPEG copy of a cover image for the shelves.
+BC.shrinkImage = async function (blob) {
+  try {
+    const bmp = await createImageBitmap(blob);
+    const scale = Math.min(1, 480 / bmp.width);
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * scale);
+    c.height = Math.round(bmp.height * scale);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const out = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+    if (out) return { buf: await out.arrayBuffer(), type: 'image/jpeg' };
+  } catch (e) { /* SVG or undecodable: keep the original */ }
+  return { buf: await blob.arrayBuffer(), type: blob.type };
 };
 
 BC.settings = (function () {

@@ -75,9 +75,7 @@ BC.Reader = (function () {
   // Opening and closing.
 
   async function open(rec) {
-    const file = await BC.DB.get('files', rec.id);
-    if (!file) throw new Error('Stored copy is missing; remove and add the book again');
-    const zip = new BC.Zip(new Uint8Array(file.buf));
+    const zip = new BC.Zip(new Uint8Array(await BC.App.bookData(rec)));
     const state = (await BC.DB.get('state', rec.id)) || { id: rec.id, position: null, bookmarks: [] };
     state.bookmarks = state.bookmarks || [];
     const cover = await BC.DB.get('covers', rec.id);
@@ -943,7 +941,7 @@ BC.Reader = (function () {
       h('div', { class: 'section-label', text: 'This book' }),
       h('div', { class: 'danger-row' },
         h('button', { text: 'Choose cover image', onclick: () => BC.App.pickCover(cur.rec.id) }),
-        cur.customCover && h('button', { text: "Use the book's own cover", onclick: () => BC.App.restoreCover(cur.rec.id) }),
+        cur.customCover && h('button', { text: 'Restore the original cover', onclick: () => BC.App.restoreCover(cur.rec.id) }),
         h('button', { text: 'Clear reading data (position and bookmarks)', onclick: clearReadingData }),
         h('button', { class: 'warn', text: 'Remove from bookcase', onclick: () => BC.App.removeBook(cur.rec.id) }))
     ];
@@ -1088,7 +1086,7 @@ BC.Reader = (function () {
       h('div', { class: 'section-label', text: 'This comic' }),
       h('div', { class: 'danger-row' },
         h('button', { text: 'Choose cover image', onclick: () => BC.App.pickCover(cur.rec.id) }),
-        cur.customCover && h('button', { text: "Use the comic's own cover", onclick: () => BC.App.restoreCover(cur.rec.id) }),
+        cur.customCover && h('button', { text: 'Restore the original cover', onclick: () => BC.App.restoreCover(cur.rec.id) }),
         h('button', { text: 'Clear reading data (position and bookmarks)', onclick: clearReadingData }),
         h('button', { class: 'warn', text: 'Remove from bookcase', onclick: () => BC.App.removeBook(cur.rec.id) }))
     ];

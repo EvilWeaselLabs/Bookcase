@@ -1,14 +1,15 @@
 'use strict';
 
-// IndexedDB stores: books (light metadata), covers, files (EPUB bytes), state (position and bookmarks).
+// IndexedDB stores: books (light metadata), covers, files (book bytes kept by versions before the collection folder), state (position and bookmarks), links (the collection folder).
 BC.DB = (function () {
-  const STORES = ['books', 'covers', 'files', 'state'];
+  const STORES = ['books', 'covers', 'files', 'state', 'links'];
+  const BOOK = STORES.slice(0, 4);
   let dbp = null;
 
   function open() {
     if (!dbp) {
       dbp = new Promise((resolve, reject) => {
-        const r = indexedDB.open('bookcase', 1);
+        const r = indexedDB.open('bookcase', 2);
         r.onupgradeneeded = () => {
           for (const s of STORES) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' });
         };
@@ -36,6 +37,6 @@ BC.DB = (function () {
     put: (store, value) => run(store, 'readwrite', tx => tx.objectStore(store).put(value)),
     del: (store, id) => run(store, 'readwrite', tx => tx.objectStore(store).delete(id)),
     putMany: (store, values) => run(store, 'readwrite', tx => { const s = tx.objectStore(store); values.forEach(v => s.put(v)); }),
-    removeBook: (id) => run(STORES, 'readwrite', tx => { STORES.forEach(s => tx.objectStore(s).delete(id)); })
+    removeBook: (id) => run(BOOK, 'readwrite', tx => { BOOK.forEach(s => tx.objectStore(s).delete(id)); })
   };
 })();

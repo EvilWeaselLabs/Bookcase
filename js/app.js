@@ -13,9 +13,10 @@ BC.App = (function () {
     BC.Library.init();
     BC.Reader.init();
 
-    $('btn-add').onclick = () => $('file-input').click();
-    $('btn-empty-add').onclick = () => $('file-input').click();
-    $('file-input').onchange = e => { importFiles(e.target.files); e.target.value = ''; };
+    $('connect-version').textContent = $('lib-version').textContent = 'v' + BC.VERSION;
+    $('btn-refresh').onclick = () => connect(BC.Files.canKeep ? 'ready' : 'choose', true);
+    $('btn-connect').onclick = () => connect(connectMode, false);
+    $('btn-connect-other').onclick = () => connect('choose', false);
     $('btn-edit').onclick = () => {
       editing = BC.Library.setEditing(!editing);
       $('btn-edit').textContent = editing ? 'Done' : 'Edit';
@@ -25,30 +26,19 @@ BC.App = (function () {
     $('cover-input').onchange = e => { if (e.target.files[0]) setCover(coverFor, e.target.files[0]); e.target.value = ''; };
     $('data-input').onchange = e => { if (e.target.files[0]) importData(e.target.files[0], importFor); e.target.value = ''; };
 
-    // Desktop: drop EPUB and CBZ files anywhere on the bookcase.
-    window.addEventListener('dragover', e => {
-      if (readerOpen || !e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
-      e.preventDefault();
-      document.body.classList.add('drop-hover');
-    });
-    window.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop-hover'); });
-    window.addEventListener('drop', e => {
-      document.body.classList.remove('drop-hover');
-      if (readerOpen || !e.dataTransfer || !e.dataTransfer.files.length) return;
-      e.preventDefault();
-      importFiles(e.dataTransfer.files);
-    });
-
     window.addEventListener('popstate', () => { if (readerOpen) closeBook(true); });
 
     if (!('DecompressionStream' in window)) BC.toast('This browser is too old to open EPUB files (needs iOS 16.4 or later)', 8000);
 
-    try { await BC.Library.reload(); }
-    catch (err) { console.error(err); BC.toast('Could not open storage: ' + err.message, 8000); }
-
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       navigator.serviceWorker.register('sw.js').catch(err => console.warn('Offline cache unavailable', err));
     }
+
+    let st = { state: 'choose' };
+    try { st = await BC.Files.status(); }
+    catch (err) { console.error(err); BC.toast('Could not open storage: ' + err.message, 8000); }
+    if (st.state === 'ready') await connect('ready', false);
+    else showConnect(st);
   }
 
   async function openBook(id) {
@@ -80,92 +70,84 @@ BC.App = (function () {
     if (!fromHistory) history.back();
   }
 
+  // Removes a book stored in the app before the collection folder; books in the folder come and go with their files.
   async function removeBook(id) {
     const rec = await BC.DB.get('books', id);
-    if (!rec || !confirm('Remove "' + rec.title + '" from your bookcase?\n\nThis deletes the stored copy and its reading data. Your original file is not touched.')) return;
+    if (!rec || rec.path || !confirm('Remove "' + rec.title + '" from your bookcase?\n\nThis deletes the copy stored in the app and its reading data. To keep them, put the book in your collection folder and tap Refresh first.')) return;
     if (readerOpen) closeBook();
     await BC.DB.removeBook(id);
     await BC.Library.reload();
     BC.toast('Removed "' + rec.title + '"');
   }
 
-  // Adding books.
-
-  async function importFiles(list) {
-    const files = Array.from(list).filter(f => /\.(epub|cbz)$/i.test(f.name) || f.type === 'application/epub+zip');
-    if (!files.length) { BC.toast('No EPUB or CBZ files found in that selection'); return; }
-    let added = 0, skipped = 0;
-    const failed = [];
-    for (let i = 0; i < files.length; i++) {
-      BC.toast(files.length > 1 ? 'Adding ' + (i + 1) + ' of ' + files.length + '...' : 'Adding ' + files[i].name + '...', 60000);
-      try {
-        if (await importOne(files[i])) added++; else skipped++;
-      } catch (err) {
-        console.error(files[i].name, err);
-        failed.push(files[i].name);
-      }
-      if (added && (i % 5 === 4)) await BC.Library.reload();
-    }
-    await BC.Library.reload();
-    const parts = [];
-    if (added) parts.push('Added ' + added + ' book' + (added > 1 ? 's' : ''));
-    if (skipped) parts.push(skipped + ' already on your shelves');
-    if (failed.length) parts.push('could not read ' + failed.join(', '));
-    BC.toast(parts.join('; '), failed.length ? 7000 : 3000);
-    if (added && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  // A book's bytes: from the collection folder, or from the copy stored by earlier versions.
+  async function bookData(rec) {
+    const f = BC.Files.file(rec);
+    if (f) return f.arrayBuffer();
+    const stored = await BC.DB.get('files', rec.id);
+    if (stored) return stored.buf;
+    throw new Error('It is not in your collection folder');
   }
 
-  async function importOne(file) {
-    const buf = await file.arrayBuffer();
-    const zip = new BC.Zip(new Uint8Array(buf));
-    const extra = {};
-    let m, coverPath;
-    if (!zip.has('META-INF/container.xml')) {
-      const c = await BC.Comic.fromCbz(zip, file.name);
-      m = c.meta;
-      coverPath = c.coverPath;
-      Object.assign(extra, { kind: 'comic', format: 'cbz', rtl: c.rtl, pageCount: c.pages.length });
-    } else {
-      const epub = await BC.Epub.parse(zip);
-      m = epub.meta;
-      coverPath = epub.coverPath;
-      const c = await BC.Comic.fromEpub(zip, epub);
-      if (c) {
-        coverPath = coverPath || c.pages[0];
-        Object.assign(extra, { kind: 'comic', format: 'epub', rtl: c.rtl, pageCount: c.pages.length });
-      }
-    }
-    const id = 'b' + BC.hash([m.identifier, m.title, m.author].join('|')) + '-' + buf.byteLength.toString(36);
-    if (await BC.DB.get('books', id)) return false;
+  // Connecting the collection.
 
-    let cover = null;
-    if (coverPath) {
-      try { cover = await shrinkCover(await zip.blob(coverPath, BC.mime(coverPath))); } catch (e) { cover = null; }
-    }
-    const order = (await BC.DB.all('books')).reduce((mx, b) => Math.max(mx, b.order), -1) + 1;
-    await BC.DB.put('files', { id, buf });
-    if (cover) await BC.DB.put('covers', { id, buf: cover.buf, type: cover.type });
-    await BC.DB.put('books', {
-      id, title: m.title, author: m.author, subjects: m.subjects, language: m.language,
-      theme: extra.kind === 'comic' ? 'plain' : BC.Themes.guess(m), order, addedAt: Date.now(), size: buf.byteLength,
-      ...extra
-    });
-    return true;
+  let connectMode = 'choose';
+
+  function showConnect(st) {
+    connectMode = st.state;
+    $('library').hidden = true;
+    $('connect').hidden = false;
+    $('connect-busy').hidden = true;
+    $('btn-connect').hidden = false;
+    const kept = st.state === 'allow';
+    $('btn-connect').textContent = kept ? 'Connect "' + st.name + '"' : 'Choose your books folder';
+    $('btn-connect-other').hidden = !kept;
+    $('connect-text').textContent = !BC.Files.canFolder
+      ? 'This browser cannot open a whole folder. On iPhone and iPad, update to iOS 18.4 or later.'
+      : kept
+        ? 'The browser asks again before the app can read your books folder.'
+        : BC.Files.canKeep
+          ? 'Choose the folder that holds your books. Every EPUB and CBZ inside it becomes a book, and the folder is remembered on this device. Nothing is copied.'
+          : 'Choose the folder that holds your books. Every EPUB and CBZ inside it becomes a book. Nothing is copied; this browser forgets the folder when the app closes, so it is chosen again each time.';
+    $('btn-connect').disabled = !BC.Files.canFolder;
   }
 
-  // Stores a small JPEG copy of the cover for the shelves.
-  async function shrinkCover(blob) {
+  // Reads the collection folder and brings the books up to date.
+  async function connect(mode, refreshing) {
+    if (readerOpen) return;
+    let entries;
+    const busy = msg => {
+      $('connect-busy').hidden = false;
+      $('connect-busy').textContent = msg;
+      $('btn-connect').hidden = true;
+      $('btn-connect-other').hidden = true;
+    };
     try {
-      const bmp = await createImageBitmap(blob);
-      const scale = Math.min(1, 480 / bmp.width);
-      const c = document.createElement('canvas');
-      c.width = Math.round(bmp.width * scale);
-      c.height = Math.round(bmp.height * scale);
-      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-      const out = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
-      if (out) return { buf: await out.arrayBuffer(), type: 'image/jpeg' };
-    } catch (e) { /* SVG or undecodable: keep the original */ }
-    return { buf: await blob.arrayBuffer(), type: blob.type };
+      entries = await BC.Files.connect(mode, () => { if (!refreshing) busy('Reading your collection...'); else BC.toast('Reading your collection...', 60000); });
+    } catch (err) {
+      console.error(err);
+      BC.toast('Could not open that folder: ' + err.message, 6000);
+      if (!refreshing) showConnect(await BC.Files.status());
+      return;
+    }
+    if (!entries) { if (!refreshing) showConnect(await BC.Files.status()); return; }
+    let changed = [];
+    try {
+      changed = await BC.Scan.sync(entries, (i, n) => {
+        const msg = 'Reading book ' + i + ' of ' + n + '...';
+        if (refreshing) BC.toast(msg, 60000); else busy(msg);
+      });
+    } catch (err) {
+      console.error(err);
+      BC.toast('Could not read the collection: ' + err.message, 8000);
+    }
+    changed.forEach(id => BC.Library.forget(id));
+    $('connect').hidden = true;
+    $('library').hidden = false;
+    await BC.Library.reload();
+    $('empty-folder').textContent = BC.Files.rootName() ? '"' + BC.Files.rootName() + '"' : 'this folder';
+    if (refreshing) BC.toast(changed.length ? changed.length + (changed.length === 1 ? ' book' : ' books') + ' new or updated' : 'Collection is up to date', 2400);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   }
 
   // Custom covers.
@@ -178,7 +160,7 @@ BC.App = (function () {
   async function setCover(id, file) {
     if (!id) return;
     try {
-      const cover = await shrinkCover(file);
+      const cover = await BC.shrinkImage(file);
       await BC.DB.put('covers', { id, buf: cover.buf, type: cover.type, custom: true });
     } catch (err) {
       BC.toast('Could not use that image: ' + err.message);
@@ -189,17 +171,13 @@ BC.App = (function () {
   }
 
   async function restoreCover(id) {
-    const file = await BC.DB.get('files', id);
     const rec = await BC.DB.get('books', id);
-    if (!file || !rec) return;
-    const zip = new BC.Zip(new Uint8Array(file.buf));
-    const coverPath = rec.kind === 'comic' ? (await BC.Comic.open(zip, rec)).coverPath : (await BC.Epub.parse(zip)).coverPath;
-    if (coverPath) {
-      const cover = await shrinkCover(await zip.blob(coverPath, BC.mime(coverPath)));
-      await BC.DB.put('covers', { id, buf: cover.buf, type: cover.type });
-    } else {
-      await BC.DB.del('covers', id);
-    }
+    if (!rec) return;
+    let cover;
+    try { cover = await BC.Scan.restoreCover(rec, await bookData(rec)); }
+    catch (err) { BC.toast('Could not read the cover: ' + err.message); return; }
+    if (cover) await BC.DB.put('covers', { id, buf: cover.buf, type: cover.type });
+    else await BC.DB.del('covers', id);
     coverUpdated(id, false);
     BC.toast('Original cover restored');
   }
@@ -303,6 +281,7 @@ BC.App = (function () {
     const el = BC.menu.open([
       BC.menuItem('Export all reading data', () => exportData()),
       BC.menuItem('Import all reading data', () => importDataFor(null)),
+      BC.Files.canKeep && [BC.h('div', { class: 'popover-sep' }), BC.menuItem('Choose a different books folder', () => connect('choose', true))],
       info
     ], $('btn-menu'));
     if (!el) return;
@@ -319,5 +298,5 @@ BC.App = (function () {
 
   document.addEventListener('DOMContentLoaded', start);
 
-  return { openBook, closeBook, removeBook, pickCover, restoreCover, exportData, importDataFor, clearData };
+  return { openBook, closeBook, removeBook, bookData, pickCover, restoreCover, exportData, importDataFor, clearData };
 })();
