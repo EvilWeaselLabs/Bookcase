@@ -470,7 +470,10 @@ BC.Reader = (function () {
       return;
     }
     const at = chapterAt(p);
-    setScrubText(Math.round(p * 100), at.ch === cur.ch ? (Math.floor(at.fraction * cur.pages) + 1) + ' / ' + cur.pages : '', cur.labels[at.ch]);
+    // Other chapters are not laid out yet, so their page count is estimated from their length.
+    const spine = cur.epub.spine;
+    const pages = at.ch === cur.ch ? cur.pages : Math.max(1, Math.round(cur.pages * spine[at.ch].size / Math.max(1, spine[cur.ch].size)));
+    setScrubText(Math.round(p * 100), (at.ch === cur.ch ? '' : '~') + (Math.floor(at.fraction * pages) + 1) + ' / ' + pages, cur.labels[at.ch]);
   }
 
   function updateStatus() {
