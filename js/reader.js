@@ -30,7 +30,7 @@ BC.Reader = (function () {
 
   function init() {
     for (const id of ['reader', 'page-frame', 'page-content', 'ribbon', 'comic-stage', 'comic-pages',
-      'reader-ui', 'ui-title', 'scrub', 'scrub-label', 'panel', 'panel-tabs', 'panel-body', 'book-css', 'btn-mark']) {
+      'reader-ui', 'ui-title', 'scrub', 'scrub-label', 'scrub-pct', 'scrub-page', 'btn-undo', 'panel', 'panel-tabs', 'panel-body', 'book-css', 'btn-mark']) {
       el[id.replace(/-(\w)/g, (m, c) => c.toUpperCase())] = document.getElementById(id);
     }
 
@@ -63,8 +63,18 @@ BC.Reader = (function () {
     document.getElementById('btn-settings').onclick = () => openPanel('settings');
     document.getElementById('panel-close').onclick = closePanel;
     el.btnMark.onclick = toggleBookmark;
-    el.scrub.addEventListener('input', () => { el.scrubLabel.textContent = scrubText(el.scrub.value / 1000); });
-    el.scrub.addEventListener('change', () => jumpToPercent(el.scrub.value / 1000));
+    el.scrub.addEventListener('input', () => scrubPreview(el.scrub.value / 1000));
+    el.scrub.addEventListener('change', () => {
+      // Repeated slider moves while the bars are open keep the first starting point.
+      if (!cur.undo || cur.undo.settled) cur.undo = spot();
+      jumpToPercent(el.scrub.value / 1000);
+    });
+    el.btnUndo.onclick = () => {
+      const back = cur.undo;
+      cur.undo = null;
+      if (back) goToBookmark(back);
+      updateStatus();
+    };
 
     let t = 0;
     window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(relayout, 150); });
@@ -434,28 +444,47 @@ BC.Reader = (function () {
     else loadChapter(at.ch, { fraction: at.fraction });
   }
 
-  function scrubText(p) {
-    if (isComic()) return 'Page ' + (Math.min(cur.pages.length - 1, Math.floor(p * cur.pages.length)) + 1) + ' of ' + cur.pages.length;
-    return cur ? cur.labels[chapterAt(p).ch] + '  \u00b7  ' + Math.round(p * 100) + '%' : '';
+  // The current place in the book.
+  function spot() {
+    return isComic() ? { chapter: viewPages()[0], fraction: 0 } : { chapter: cur.ch, fraction: frac() };
+  }
+
+  function atSpot(s) {
+    if (isComic()) return viewPages().includes(s.chapter);
+    if (s.chapter !== cur.ch) return false;
+    return isFlow() ? Math.abs(s.fraction - frac()) < 0.002 : Math.round(s.fraction * cur.pages) === cur.page;
+  }
+
+  function setScrubText(pct, page, label) {
+    el.scrubPct.textContent = pct + '%';
+    el.scrubPage.textContent = page;
+    el.scrubPage.hidden = isFlow();
+    el.scrubLabel.textContent = label;
+  }
+
+  // The text around the slider while it is being dragged.
+  function scrubPreview(p) {
+    if (!cur) return;
+    if (isComic()) {
+      setScrubText(Math.round(p * 100), (Math.min(cur.pages.length - 1, Math.floor(p * cur.pages.length)) + 1) + ' / ' + cur.pages.length, '');
+      return;
+    }
+    const at = chapterAt(p);
+    setScrubText(Math.round(p * 100), at.ch === cur.ch ? (Math.floor(at.fraction * cur.pages) + 1) + ' / ' + cur.pages : '', cur.labels[at.ch]);
   }
 
   function updateStatus() {
+    const pct = Math.floor(percent() * 100);
     if (isComic()) {
       const vp = viewPages();
       el.scrub.value = Math.round(vp[0] / cur.pages.length * 1000);
-      el.scrubLabel.textContent = 'Page ' + vp.map(i => i + 1).join('-') + ' of ' + cur.pages.length + '  \u00b7  ' + Math.floor(percent() * 100) + '%';
-      const marked = !!currentMark();
-      el.ribbon.hidden = !marked;
-      el.btnMark.classList.toggle('on', marked);
-      return;
+      setScrubText(pct, vp.map(i => i + 1).join('-') + ' / ' + cur.pages.length, '');
+    } else {
+      const start = (cur.cum[cur.ch] + frac() * cur.epub.spine[cur.ch].size) / cur.total;
+      el.scrub.value = Math.round(start * 1000);
+      setScrubText(pct, (cur.page + 1) + ' / ' + cur.pages, cur.labels[cur.ch]);
     }
-    const p = percent();
-    const start = (cur.cum[cur.ch] + frac() * cur.epub.spine[cur.ch].size) / cur.total;
-    el.scrub.value = Math.round(start * 1000);
-    const parts = [cur.labels[cur.ch]];
-    if (!isFlow()) parts.push('Page ' + (cur.page + 1) + ' of ' + cur.pages);
-    parts.push(Math.floor(p * 100) + '%');
-    el.scrubLabel.textContent = parts.join('  \u00b7  ');
+    el.btnUndo.hidden = !cur.undo || atSpot(cur.undo);
     const marked = !!currentMark();
     el.ribbon.hidden = !marked;
     el.btnMark.classList.toggle('on', marked);
@@ -668,7 +697,7 @@ BC.Reader = (function () {
   }
 
   function showUI() { el.readerUi.hidden = false; uiByHover = false; updateStatus(); }
-  function hideUI() { el.readerUi.hidden = true; uiByHover = false; clearTimeout(hoverHide); }
+  function hideUI() { if (cur && cur.undo) cur.undo.settled = true; el.readerUi.hidden = true; uiByHover = false; clearTimeout(hoverHide); }
 
   // Mouse near the top or bottom edge shows the bars; moving away hides them again.
   function onHover(e) {
@@ -943,7 +972,7 @@ BC.Reader = (function () {
         h('button', { text: 'Choose cover image', onclick: () => BC.App.pickCover(cur.rec.id) }),
         cur.customCover && h('button', { text: 'Restore the original cover', onclick: () => BC.App.restoreCover(cur.rec.id) }),
         h('button', { text: 'Clear reading data (position and bookmarks)', onclick: clearReadingData }),
-        h('button', { class: 'warn', text: 'Remove from bookcase', onclick: () => BC.App.removeBook(cur.rec.id) }))
+        !cur.rec.path && h('button', { class: 'warn', text: 'Remove from bookcase', onclick: () => BC.App.removeBook(cur.rec.id) }))
     ];
   }
 
@@ -1088,7 +1117,7 @@ BC.Reader = (function () {
         h('button', { text: 'Choose cover image', onclick: () => BC.App.pickCover(cur.rec.id) }),
         cur.customCover && h('button', { text: 'Restore the original cover', onclick: () => BC.App.restoreCover(cur.rec.id) }),
         h('button', { text: 'Clear reading data (position and bookmarks)', onclick: clearReadingData }),
-        h('button', { class: 'warn', text: 'Remove from bookcase', onclick: () => BC.App.removeBook(cur.rec.id) }))
+        !cur.rec.path && h('button', { class: 'warn', text: 'Remove from bookcase', onclick: () => BC.App.removeBook(cur.rec.id) }))
     ];
   }
 

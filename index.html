@@ -60,8 +60,15 @@
       <button id="btn-settings" class="icon-btn" data-icon="type" title="Text and theme" aria-label="Text and theme"></button>
     </div>
     <div class="ui-bottom">
-      <input type="range" id="scrub" min="0" max="1000" step="1" aria-label="Position in book">
-      <div id="scrub-label"></div>
+      <div class="scrub-row">
+        <span id="scrub-pct"></span>
+        <input type="range" id="scrub" min="0" max="1000" step="1" aria-label="Position in book">
+        <span id="scrub-page"></span>
+      </div>
+      <div class="scrub-under">
+        <div id="scrub-label"></div>
+        <button id="btn-undo" data-icon="undo" title="Go back to where you were" hidden>Undo</button>
+      </div>
     </div>
   </div>
   <aside id="panel" hidden>

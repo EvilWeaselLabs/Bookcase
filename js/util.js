@@ -1,7 +1,7 @@
 'use strict';
 window.BC = window.BC || {};
 
-BC.VERSION = '2.3';
+BC.VERSION = '2.4';
 
 // Small DOM builder: h('div', {class: 'x', onclick: fn}, child, 'text').
 BC.h = function (tag, props, ...kids) {
@@ -30,6 +30,7 @@ BC.ICONS = {
   bookmark: '<path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/>',
   type: '<path d="M3.5 19l5-14 5 14M5.4 14h6.2M14.5 19l3.5-9 3.5 9M15.7 16h4.6"/>',
   refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M20 3.5v4h-4"/>',
+  undo: '<path d="M9 5L4 10l5 5"/><path d="M4 10h10a5.5 5.5 0 0 1 0 11h-3"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   view: '<rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/>'
 };

@@ -342,8 +342,8 @@ body.drop-hover #library { outline: 1px dashed var(--muted); outline-offset: -10
 #page-content.spread { column-rule: 1px solid var(--faint); }
 
 #ribbon {
-  position: absolute; top: 0; right: calc(50% - var(--frame-w, 90vw) / 2 - 2px);
-  width: 16px; height: calc(var(--safe-t) + 22px);
+  position: absolute; top: calc(var(--safe-t) + 2px); right: calc(50% - var(--frame-w, 90vw) / 2 - 2px);
+  width: 16px; height: 24px;
   background: var(--accent);
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
   opacity: 0.9; pointer-events: none;
@@ -407,7 +407,7 @@ body.drop-hover #library { outline: 1px dashed var(--muted); outline-offset: -10
 }
 .ui-top {
   top: 0; display: flex; align-items: center; gap: 2px;
-  padding: calc(var(--safe-t) + 12px) calc(var(--safe-r) + 8px) 6px calc(var(--safe-l) + 8px);
+  padding: calc(var(--safe-t) + 20px) calc(var(--safe-r) + 8px) 8px calc(var(--safe-l) + 8px);
   border-bottom: 1px solid var(--faint);
 }
 #ui-title {
@@ -420,7 +420,14 @@ body.drop-hover #library { outline: 1px dashed var(--muted); outline-offset: -10
   padding: 16px calc(var(--safe-r) + 22px) calc(var(--safe-b) + 14px) calc(var(--safe-l) + 22px);
   border-top: 1px solid var(--faint);
 }
-#scrub-label { margin-top: 8px; text-align: center; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scrub-row { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#scrub { flex: 1; min-width: 0; }
+#scrub-pct { min-width: 4ch; }
+#scrub-page { min-width: 7ch; text-align: right; }
+.scrub-under { display: flex; align-items: center; gap: 10px; min-height: 32px; margin-top: 4px; }
+#scrub-label { flex: 1; min-width: 0; text-align: center; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#btn-undo { flex: none; background: none; display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border: 1px solid var(--faint); border-radius: 16px; font: 500 12px var(--ui-font); color: var(--fg); }
+#btn-undo svg { width: 15px; height: 15px; }
 
 input[type="range"] {
   -webkit-appearance: none; appearance: none;
@@ -446,7 +453,7 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
 }
 .panel-head {
   display: flex; align-items: center; gap: 6px;
-  padding: calc(var(--safe-t) + 14px) calc(var(--safe-r) + 8px) 8px 18px;
+  padding: calc(var(--safe-t) + 20px) calc(var(--safe-r) + 8px) 8px 18px;
   border-bottom: 1px solid var(--faint);
 }
 #panel-tabs { flex: 1; display: flex; gap: 18px; }
