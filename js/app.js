@@ -7,6 +7,7 @@ BC.App = (function () {
   let editing = false;
   let coverFor = null;
   let importFor = null;
+  let wanted = null;
 
   async function start() {
     document.querySelectorAll('[data-icon]').forEach(b => b.insertAdjacentHTML('afterbegin', BC.icon(b.dataset.icon)));
@@ -14,9 +15,12 @@ BC.App = (function () {
     BC.Reader.init();
 
     $('connect-version').textContent = $('lib-version').textContent = 'v' + BC.VERSION;
-    $('btn-refresh').onclick = () => connect(BC.Files.canKeep ? 'ready' : 'choose', true);
+    $('btn-refresh').onclick = () => BC.Server.on() ? refreshServer() : connect(BC.Files.canKeep ? 'ready' : 'choose', true);
     $('btn-connect').onclick = () => connect(connectMode, false);
     $('btn-connect-other').onclick = () => connect('choose', false);
+    $('btn-connect-server').onclick = () => showServerForm();
+    $('btn-server-cancel').onclick = () => BC.Server.on() ? showLibrary() : useFolder();
+    $('server-form').onsubmit = e => { e.preventDefault(); connectServer($('server-address').value); };
     $('btn-edit').onclick = () => {
       editing = BC.Library.setEditing(!editing);
       $('btn-edit').textContent = editing ? 'Done' : 'Edit';
@@ -34,6 +38,8 @@ BC.App = (function () {
       navigator.serviceWorker.register('sw.js').catch(err => console.warn('Offline cache unavailable', err));
     }
 
+    try { if (await BC.Server.load()) { await openServer(); return; } }
+    catch (err) { console.error(err); }
     let st = { state: 'choose' };
     try { st = await BC.Files.status(); }
     catch (err) { console.error(err); BC.toast('Could not open storage: ' + err.message, 8000); }
@@ -44,6 +50,10 @@ BC.App = (function () {
   async function openBook(id) {
     if (readerOpen) return;
     BC.menu.close();
+    wanted = id;
+    if (!await onDevice(id)) {
+      if (!await download(id) || wanted !== id || readerOpen || $('library').hidden) return;
+    }
     const rec = await BC.DB.get('books', id);
     if (!rec) return;
     libScroll = window.scrollY;
@@ -80,13 +90,143 @@ BC.App = (function () {
     BC.toast('Removed "' + rec.title + '"');
   }
 
-  // A book's bytes: from the collection folder, or from the copy stored by earlier versions.
+  // A book's bytes: from the collection folder, or from the copy stored on this device.
   async function bookData(rec) {
     const f = BC.Files.file(rec);
-    if (f) return f.arrayBuffer();
+    if (f && !f.remote) return f.arrayBuffer();
     const stored = await BC.DB.get('files', rec.id);
     if (stored) return stored.buf;
-    throw new Error('It is not in your collection folder');
+    throw new Error(BC.Server.on() ? 'It has not been downloaded' : 'It is not in your collection folder');
+  }
+
+  // Downloads from the media server.
+
+  const downloads = new Map();
+
+  async function onDevice(id) { return !BC.Server.on() || BC.DB.has('files', id); }
+
+  // Resolves to true once the book is on this device.
+  function download(id) {
+    if (!downloads.has(id)) {
+      downloads.set(id, fetchBook(id).then(() => true, err => {
+        console.error(err);
+        BC.toast((err.name === 'QuotaExceededError' ? 'This device is out of space for books' : err.message) + '.', 5000);
+        return false;
+      }).finally(() => downloads.delete(id)));
+    }
+    return downloads.get(id);
+  }
+
+  async function fetchBook(id) {
+    if (!BC.Server.isReachable()) { BC.toast('Connecting to your media server...', 60000); await syncServer(); }
+    const rec = await BC.DB.get('books', id);
+    const f = rec && BC.Files.file(rec);
+    if (!f || !f.remote) throw new Error('This book is not on your media server');
+    let shown = -1;
+    const buf = await f.arrayBuffer(part => {
+      const pct = Math.floor(part * 100);
+      if (pct !== shown) { shown = pct; BC.toast('Downloading "' + rec.title + '" ' + pct + '%', 60000); }
+    });
+    new BC.Zip(new Uint8Array(buf));
+    await BC.DB.put('files', { id, buf });
+    await setSaved(id, { size: f.size, modified: f.lastModified });
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    BC.toast('Downloaded "' + rec.title + '"');
+  }
+
+  async function setSaved(id, saved) {
+    const rec = await BC.DB.get('books', id);
+    if (rec) await BC.DB.put('books', Object.assign(rec, { saved }));
+    if (!readerOpen) await BC.Library.reload();
+  }
+
+  async function removeDownload(id) {
+    const rec = await BC.DB.get('books', id);
+    if (!rec) return;
+    if (rec.missing && !confirm('"' + rec.title + '" is no longer on your media server.\n\nRemove the only copy on this device?')) return;
+    await BC.DB.del('files', id);
+    await setSaved(id, null);
+    BC.toast('Removed the download of "' + rec.title + '"');
+  }
+
+  // Connecting the media server.
+
+  let syncing = null;
+
+  // Brings the shelf in line with the media server; resolves to the number of books new or changed.
+  function syncServer(onProgress) {
+    if (!syncing) {
+      syncing = (async () => {
+        const changed = await BC.Scan.sync(await BC.Files.connectServer(), onProgress);
+        changed.forEach(id => BC.Library.forget(id));
+        return changed.length;
+      })().finally(async () => {
+        syncing = null;
+        $('empty-folder').textContent = 'your media server';
+        if (!readerOpen) await BC.Library.reload();
+      });
+    }
+    return syncing;
+  }
+
+  function showLibrary() {
+    $('connect').hidden = true;
+    $('library').hidden = false;
+    return BC.Library.reload();
+  }
+
+  // Opens the shelf from what is on this device, then checks the media server.
+  async function openServer() {
+    if (!(await BC.DB.all('books')).some(b => !b.missing || b.saved)) { await connectServer(BC.Server.address()); return; }
+    await showLibrary();
+    syncServer().then(n => { if (n) BC.toast(updated(n), 2400); }, err => console.warn(err));
+  }
+
+  async function connectServer(address) {
+    if ($('connect').hidden) showServerForm();
+    const busy = msg => { $('connect-busy').hidden = false; $('connect-busy').textContent = msg; };
+    $('btn-connect-server').hidden = $('btn-connect').hidden = $('btn-connect-other').hidden = $('server-form').hidden = true;
+    busy('Connecting...');
+    const before = BC.Server.address();
+    try {
+      await BC.Server.use(address);
+      await syncServer((i, n) => busy('Reading book ' + i + ' of ' + n + '...'));
+    } catch (err) {
+      console.error(err);
+      if (before) await BC.Server.use(before); else await BC.Server.forget();
+      showServerForm(address);
+      busy(err.message + '.');
+      return;
+    }
+    await showLibrary();
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  }
+
+  async function refreshServer() {
+    BC.toast('Checking your media server...', 60000);
+    try {
+      const n = await syncServer((i, all) => BC.toast('Reading book ' + i + ' of ' + all + '...', 60000));
+      BC.toast(updated(n), 2400);
+    } catch (err) {
+      console.error(err);
+      BC.toast(err.message + '.', 5000);
+    }
+  }
+
+  function updated(n) { return n ? n + (n === 1 ? ' book' : ' books') + ' new or updated' : 'Collection is up to date'; }
+
+  function showServerForm(address) {
+    showConnect({ state: 'choose' });
+    $('btn-connect').hidden = $('btn-connect-other').hidden = $('btn-connect-server').hidden = true;
+    $('connect-text').textContent = 'Type the address of your media server. This device remembers it. Books stay on the server until you download them.';
+    $('server-form').hidden = false;
+    $('server-address').value = address || BC.Server.address();
+    $('btn-server-cancel').textContent = BC.Server.on() ? 'Back' : 'Use a books folder instead';
+  }
+
+  async function useFolder() {
+    await BC.Server.forget();
+    showConnect(await BC.Files.status());
   }
 
   // Connecting the collection.
@@ -98,7 +238,8 @@ BC.App = (function () {
     $('library').hidden = true;
     $('connect').hidden = false;
     $('connect-busy').hidden = true;
-    $('btn-connect').hidden = false;
+    $('btn-connect').hidden = $('btn-connect-server').hidden = false;
+    $('server-form').hidden = true;
     const kept = st.state === 'allow';
     $('btn-connect').textContent = kept ? 'Connect "' + st.name + '"' : 'Choose your books folder';
     $('btn-connect-other').hidden = !kept;
@@ -120,7 +261,7 @@ BC.App = (function () {
       $('connect-busy').hidden = false;
       $('connect-busy').textContent = msg;
       $('btn-connect').hidden = true;
-      $('btn-connect-other').hidden = true;
+      $('btn-connect-other').hidden = $('btn-connect-server').hidden = true;
     };
     try {
       entries = await BC.Files.connect(mode, () => { if (!refreshing) busy('Reading your collection...'); else BC.toast('Reading your collection...', 60000); });
@@ -146,7 +287,7 @@ BC.App = (function () {
     $('library').hidden = false;
     await BC.Library.reload();
     $('empty-folder').textContent = BC.Files.rootName() ? '"' + BC.Files.rootName() + '"' : 'this folder';
-    if (refreshing) BC.toast(changed.length ? changed.length + (changed.length === 1 ? ' book' : ' books') + ' new or updated' : 'Collection is up to date', 2400);
+    if (refreshing) BC.toast(updated(changed.length), 2400);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   }
 
@@ -174,7 +315,11 @@ BC.App = (function () {
     const rec = await BC.DB.get('books', id);
     if (!rec) return;
     let cover;
-    try { cover = await BC.Scan.restoreCover(rec, await bookData(rec)); }
+    try {
+      const f = BC.Files.file(rec);
+      const zip = f && f.remote && !rec.saved ? await BC.Zip.openFile(f) : new BC.Zip(new Uint8Array(await bookData(rec)));
+      cover = await BC.Scan.restoreCover(rec, zip);
+    }
     catch (err) { BC.toast('Could not read the cover: ' + err.message); return; }
     if (cover) await BC.DB.put('covers', { id, buf: cover.buf, type: cover.type });
     else await BC.DB.del('covers', id);
@@ -281,11 +426,15 @@ BC.App = (function () {
     const el = BC.menu.open([
       BC.menuItem('Export all reading data', () => exportData()),
       BC.menuItem('Import all reading data', () => importDataFor(null)),
-      BC.Files.canKeep && [BC.h('div', { class: 'popover-sep' }), BC.menuItem('Choose a different books folder', () => connect('choose', true))],
+      BC.h('div', { class: 'popover-sep' }),
+      BC.Server.on()
+        ? [BC.menuItem('Change media server', () => showServerForm()), BC.menuItem('Use a books folder instead', () => useFolder())]
+        : [BC.Files.canKeep && BC.menuItem('Choose a different books folder', () => connect('choose', true)), BC.menuItem('Use a media server', () => showServerForm())],
       info
     ], $('btn-menu'));
     if (!el) return;
     const lines = [info.textContent];
+    if (BC.Server.on()) lines.push('Media server: ' + BC.Server.host() + (BC.Server.isReachable() ? '.' : ' (not reachable).'));
     const standalone = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
     if (/iPhone|iPad/.test(navigator.userAgent) && !standalone) lines.push('To install: tap Share, then Add to Home Screen.');
     info.textContent = lines.join(' ');
@@ -298,5 +447,5 @@ BC.App = (function () {
 
   document.addEventListener('DOMContentLoaded', start);
 
-  return { openBook, closeBook, removeBook, bookData, pickCover, restoreCover, exportData, importDataFor, clearData };
+  return { openBook, closeBook, removeBook, bookData, download, removeDownload, pickCover, restoreCover, exportData, importDataFor, clearData };
 })();

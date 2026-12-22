@@ -4,7 +4,7 @@
 BC.Themes = (function () {
   const list = [
     { id: 'plain', name: 'Plain', words: [] },
-    { id: 'neon', name: 'Neon Rain', words: ['cyberpunk', 'cyber', 'hacker', 'hackers', 'neuromancer', 'matrix', 'dystopia', 'dystopian', 'virtual reality', 'artificial intelligence'] },
+    { id: 'neon', name: 'Neon Rain', words: ['cyberpunk', 'cyber', 'hacker', 'hackers', 'matrix', 'dystopia', 'dystopian', 'virtual reality', 'artificial intelligence'] },
     { id: 'void', name: 'Deep Space', words: ['science fiction', 'sci-fi', 'space', 'galaxy', 'galactic', 'starship', 'robot', 'robots', 'alien', 'aliens', 'space opera'] },
     { id: 'realm', name: 'Old Realm', words: ['fantasy', 'magic', 'dragon', 'dragons', 'wizard', 'wizards', 'elves', 'quest', 'sword', 'kingdom', 'hobbit', 'rings', 'myth', 'legend', 'legends'] },
     { id: 'gothic', name: 'Gothic', words: ['horror', 'vampire', 'vampires', 'ghost', 'ghosts', 'gothic', 'haunted', 'occult', 'dracula', 'frankenstein', 'supernatural'] },

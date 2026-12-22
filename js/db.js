@@ -1,6 +1,6 @@
 'use strict';
 
-// IndexedDB stores: books (light metadata), covers, files (book bytes kept by versions before the collection folder), state (position and bookmarks), links (the collection folder).
+// IndexedDB stores: books (light metadata), covers, files (book bytes kept by versions before the collection folder), state (position and bookmarks), links (the collection folder and the media server).
 BC.DB = (function () {
   const STORES = ['books', 'covers', 'files', 'state', 'links'];
   const BOOK = STORES.slice(0, 4);
@@ -33,6 +33,7 @@ BC.DB = (function () {
 
   return {
     get: (store, id) => run(store, 'readonly', tx => tx.objectStore(store).get(id)),
+    has: async (store, id) => (await run(store, 'readonly', tx => tx.objectStore(store).count(id))) > 0,
     all: (store) => run(store, 'readonly', tx => tx.objectStore(store).getAll()),
     put: (store, value) => run(store, 'readwrite', tx => tx.objectStore(store).put(value)),
     del: (store, id) => run(store, 'readwrite', tx => tx.objectStore(store).delete(id)),

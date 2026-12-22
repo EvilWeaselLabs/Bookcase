@@ -77,6 +77,17 @@ BC.Files = (function () {
         .map(f => ({ path: (f.webkitRelativePath || f.name).split('/').slice(1).join('/') || f.name, file: f }))
         .filter(e => !e.path.split('/').some(p => p.startsWith('.')) && wanted(e.path));
     }
+    return index(entries);
+  }
+
+  // Reads the list of files from the media server instead of a folder.
+  async function connectServer() {
+    const entries = (await BC.Server.list()).filter(e => wanted(e.path));
+    rootName = '';
+    return index(entries);
+  }
+
+  function index(entries) {
     byPath = new Map();
     byName = new Map();
     for (const e of entries) {
@@ -103,5 +114,5 @@ BC.Files = (function () {
   // The File at a path in the collection, or null.
   function get(path) { const e = path && byPath.get(path.toLowerCase()); return e ? e.file : null; }
 
-  return { iOS, canKeep, canFolder, status, connect, file, get, isConnected: () => connected, rootName: () => rootName };
+  return { iOS, canKeep, canFolder, status, connect, connectServer, file, get, isConnected: () => connected, rootName: () => rootName };
 })();

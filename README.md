@@ -6,6 +6,7 @@ A small offline reader for EPUB books and CBZ comics. Plain HTML, CSS and JavaSc
 - Connect: every time the app opens it shows Connect your collection until the books folder is connected. Nothing is shown before that.
 - Refresh (top right) reads the folder again: new books appear, changed ones are updated, and books whose file has gone are hidden (their reading data is kept in case the file comes back). A book that is moved or renamed keeps its reading data.
 
+- Media server (optional, instead of a folder): the collection can live on a private server. The shelf shows every book on it with its cover; a book with a download mark is not on the device yet. Tap it to download and open it, or use its menu to download it for later. Downloaded books open with no connection, and the app opens straight on the shelf. Remove download in the book's menu frees the space and keeps the book on the shelf with its reading data.
 - Home screen views (grid button, top right): large covers (the default), covers on shelves, spines on shelves (blurred cover behind a bold title, thickness from file size), stacked on their sides, one at a time sideways, and one at a time up and down. Each view with rows comes in Small, Medium and Large. Large covers and the one-at-a-time views can show the title and progress under each cover (off by default).
 - Drag to move books: mouse drag on a laptop, press and hold then drag on a phone. In large covers and the three shelf views a book can go on any row and in any spot along it, gaps included; an empty row appears below the last one while dragging. Each of these views keeps its own arrangement.
 - Book menu: right-click a book, or press and hold without moving on a phone. Open, choose or restore the cover, export, import or clear that book's reading data.
@@ -14,7 +15,7 @@ A small offline reader for EPUB books and CBZ comics. Plain HTML, CSS and JavaSc
 - Words: text can be selected (press and hold on iPhone, double-click or drag on a laptop). For meanings, use the system's own Look Up, which works offline: in the iPhone menu above the selection, or by right-clicking on a Mac.
 - Page turning: Pages, or Scroll for one continuous scroll with a trackpad, mouse wheel or finger. Chapters join on as you scroll.
 - Per book: reading position, bookmarks (with the first words of the page) and a theme. Reading data can be cleared from the reader's Aa panel.
-- Covers: an image with the same name next to a book (`Akira 01.jpg` beside `Akira 01.cbz`) is its cover; otherwise the book's own cover is used. Tap Edit on the bookcase, then tap a book to choose any image (photo library, camera or file) instead. The book menu and the reader's Aa panel can restore the original.
+- Covers: an image with the same name next to a book (`My Comic.jpg` beside `My Comic.cbz`) is its cover; otherwise the book's own cover is used. Tap Edit on the bookcase, then tap a book to choose any image (photo library, camera or file) instead. The book menu and the reader's Aa panel can restore the original.
 - Themes: Plain (black, off-white), Neon Rain, Deep Space, Old Realm, Gothic, Noir, Grove. A theme is guessed from the book's title and subject tags when it first appears, and can be changed per book. Background: Black in the Aa panel keeps a theme's fonts and colours on a plain black background, for every book.
 
 ## Keyboard
@@ -32,12 +33,14 @@ The mouse wheel or trackpad also turns pages. In Scroll mode, Up and Down scroll
 
 ## Where things are stored
 
-Your books are not copied. The app stores only the details: titles, a small cover image, reading positions, bookmarks, themes and shelf order, in the browser's own storage (IndexedDB) on that device. Your book files are never changed.
+With a books folder, your books are not copied. With a media server, only the books you download are copied to the device. Besides those, the app stores only the details: titles, a small cover image, reading positions, bookmarks, themes and shelf order, in the browser's own storage (IndexedDB) on that device. Your book files are never changed.
 
 How the books folder is reached again depends on the browser:
 
 - Chrome and Edge on a laptop remember the folder. When the app opens, Connect asks the browser for permission to read it again with one tap (choose "Allow on every visit" to connect straight away). Refresh reads it again; "Choose a different books folder" in the "..." menu changes it.
 - Safari (Mac and iPhone) and Firefox cannot remember a folder after the app closes; no web page can. Connect asks you to choose the books folder each time the app opens, and Refresh chooses it again. Reading data is kept: choosing the folder only gives the app the books again.
+
+With a media server, choose Use a media server on the Connect screen and type its address once. The address is stored on that device only. The app checks the server each time it opens and when you tap Refresh. A download stays when its file changes or goes from the server; when it has changed, the book's menu offers the newer version.
 
 Versions before 2.2 copied each book into the app. The first time the folder is read, each copied book that is also in the folder hands over its reading data and the copy is deleted. A copied book that is not in the folder stays readable from its copy and can be removed from its menu; put it in the folder and tap Refresh to keep its reading data.
 
@@ -62,7 +65,7 @@ iOS only lets a web page work offline and install like an app when it is loaded 
 1. Put this folder on any static HTTPS host. It contains only the app code: no books and no personal data. Options include GitHub Pages, Cloudflare Pages or Netlify (drag the folder onto their deploy page). The address does not need to be shared with anyone.
 2. Open the address in Safari on the iPhone, tap Share, then Add to Home Screen.
 3. Launch it from the Home Screen icon. It opens full screen with no browser bars.
-4. Choose your books folder. Choosing a folder needs iOS 18.4 or later. Books must be downloaded to the iPhone (On My iPhone, or downloaded in iCloud Drive) to open offline.
+4. Choose your books folder, or use a media server. Choosing a folder needs iOS 18.4 or later. Books must be downloaded to the iPhone (On My iPhone, or downloaded in iCloud Drive) to open offline.
 
 From then on it works in flight mode. When the hosted copy changes, the app picks up the new version the next time it is opened with a connection; otherwise it keeps running the copy it has.
 
@@ -89,7 +92,8 @@ Covers and reading data are kept through updates. The version number is shown at
 | `js/epub.js` | Reads metadata, chapter order, contents and cover |
 | `js/db.js` | IndexedDB storage |
 | `js/files.js` | Connecting the books folder and finding books in it |
-| `js/scan.js` | Turns the folder into books and keeps them up to date |
+| `js/server.js` | Listing and downloading books from a media server |
+| `js/scan.js` | Turns the collection into books and keeps them up to date |
 | `js/library.js` | Shelves and drag to reorder |
 | `js/reader.js` | Paging, bookmarks, settings panel |
 | `js/themes.js` | Theme list and the guess made when a book first appears |
@@ -98,6 +102,13 @@ Covers and reading data are kept through updates. The version number is shown at
 | `tools/make_icons.py` | Regenerates the PNG icons in `icons/` |
 
 To add a theme: add an entry in `js/themes.js` and a `[data-theme="id"]` block in `css/themes.css`.
+
+## Media server
+
+Any server works if it answers over HTTPS (a page served over HTTPS cannot read from plain HTTP), allows this app's address with CORS, and provides:
+
+- `GET /bookcase`: `{"files": [{"path": "Comics/My Comic.cbz", "size": 123, "modified": 1700000000000}]}`, with `modified` in milliseconds.
+- `GET /bookcase/<path>`: the file, with `Range` requests supported and `Content-Range` exposed.
 
 ## Limits
 

@@ -129,6 +129,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
   align-items: center; justify-content: center;
   background: rgba(0, 0, 0, 0.8); color: var(--fg); border: 1px solid rgba(255, 255, 255, 0.3);
 }
+/* Books still on the media server */
+.away-mark {
+  display: none; position: absolute; right: 5px; bottom: 5px; z-index: 3;
+  width: 24px; height: 24px; border-radius: 50%; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.72); color: var(--fg); pointer-events: none;
+}
+.away-mark svg { width: 14px; height: 14px; }
+.away .away-mark { display: flex; }
+.unreachable .away .cover, .unreachable .away .spine-body, .unreachable .away .lying-body { opacity: 0.4; }
+
 .remove svg { width: 16px; height: 16px; }
 .editing .remove { display: flex; }
 
@@ -173,6 +183,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .spine .remove, .lying .remove { width: 20px; height: 20px; top: 3px; right: 50%; transform: translateX(50%); }
 .lying .remove { top: 50%; right: 4px; transform: translateY(-50%); }
+.spine .away-mark, .lying .away-mark { position: relative; right: auto; bottom: auto; flex: none; width: 16px; height: 16px; margin: 4px 0 0; }
+.lying .away-mark { margin: 0; }
+.spine .away-mark svg, .lying .away-mark svg { width: 10px; height: 10px; }
 .spine .remove svg, .lying .remove svg { width: 12px; height: 12px; }
 
 /* Stacked on their sides */
@@ -517,6 +530,13 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
 }
 .connect-version { position: absolute; top: calc(var(--safe-t) + 35px); right: calc(var(--safe-r) + 18px); font: 500 12px/1 var(--ui-font); color: var(--muted); }
 #connect .empty-sub { margin-bottom: 22px; }
-#btn-connect-other { margin-top: 8px; color: var(--muted); }
+#btn-connect-other, #btn-connect-server, #btn-server-cancel { margin-top: 8px; color: var(--muted); }
+#server-form { display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(340px, 100%); }
+#server-address {
+  width: 100%; box-sizing: border-box; padding: 12px 14px; margin-bottom: 8px; text-align: center;
+  font: 16px var(--ui-font); color: var(--fg); background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--faint); border-radius: 12px; outline: none;
+}
+#server-address:focus { border-color: var(--muted); }
 .connect-busy { color: var(--muted); font-size: 14px; }
 .pill-btn:disabled { opacity: 0.4; }

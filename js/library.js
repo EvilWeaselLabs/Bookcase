@@ -71,7 +71,7 @@ BC.Library = (function () {
   }
 
   async function reload() {
-    books = (await BC.DB.all('books')).filter(b => !b.missing).sort((a, b) => a.order - b.order);
+    books = (await BC.DB.all('books')).filter(b => !b.missing || b.saved).sort((a, b) => a.order - b.order);
     states = new Map((await BC.DB.all('state')).map(s => [s.id, s]));
     for (const [id, url] of coverUrls) {
       if (!books.some(b => b.id === id)) { URL.revokeObjectURL(url); coverUrls.delete(id); }
@@ -120,6 +120,7 @@ BC.Library = (function () {
   function render() {
     const m = mode();
     libEl.dataset.view = m;
+    libEl.classList.toggle('unreachable', BC.Server.on() && !BC.Server.isReachable());
     shelvesEl.className = 'view-' + m + ' size-' + size() + (S.libText ? ' show-text' : '');
     measureHead();
     layoutKey = currentKey();
@@ -307,6 +308,7 @@ BC.Library = (function () {
       n.style.setProperty('--h', d.height + 'px');
       n.style.marginLeft = d.shift + 'px';
     }
+    n.classList.toggle('away', isAway(b));
     const st = states.get(b.id);
     const pct = st && st.position ? st.position.percent || 0 : 0;
     const label = n.querySelector('.pct');
@@ -319,6 +321,11 @@ BC.Library = (function () {
     return h('button', { class: 'remove', 'aria-label': 'Remove ' + b.title, html: BC.icon('close') });
   }
 
+  // Shown on a book that is on the media server and not on this device.
+  function awayMark() { return h('span', { class: 'away-mark', html: BC.icon('download') }); }
+  function isAway(b) { return BC.Server.on() && !!b.path && !b.saved; }
+  function isOutdated(b) { return BC.Server.on() && !!b.saved && !b.missing && (b.saved.size !== b.size || b.saved.modified !== b.modified); }
+
   function coverEl(b) {
     const url = coverUrls.get(b.id);
     return h('div', { class: 'cover' },
@@ -327,6 +334,7 @@ BC.Library = (function () {
         : h('div', { class: 'gen-cover', style: '--hue:' + hue(b) },
           h('div', { class: 'gen-title', text: b.title }),
           h('div', { class: 'gen-author', text: b.author || '' })),
+      awayMark(),
       removeBtn(b));
   }
 
@@ -354,6 +362,7 @@ BC.Library = (function () {
           artEl(b),
           h('span', { class: kind + '-title', text: b.title }),
           b.author && h('span', { class: kind + '-author', text: surname(b.author) }),
+          awayMark(),
           removeBtn(b)));
     }
     if (m === 'grid') {
@@ -444,7 +453,10 @@ BC.Library = (function () {
     const item = BC.menuItem;
     BC.menu.open([
       h('div', { class: 'popover-title', text: b.title }),
-      item('Open', () => BC.App.openBook(id)),
+      item(isAway(b) ? 'Download and open' : 'Open', () => BC.App.openBook(id)),
+      isAway(b) && item('Download', () => BC.App.download(id)),
+      isOutdated(b) && item('Download the newer version', () => BC.App.download(id)),
+      b.saved && item('Remove download', () => BC.App.removeDownload(id)),
       item('Choose cover image', () => BC.App.pickCover(id)),
       customIds.has(id) && item('Restore the original cover', () => BC.App.restoreCover(id)),
       h('div', { class: 'popover-sep' }),
