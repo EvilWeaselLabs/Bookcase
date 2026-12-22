@@ -309,6 +309,7 @@ body.drop-hover #library { outline: 1px dashed var(--muted); outline-offset: -10
   padding: 10px 16px; border-radius: 999px; font-size: 14px;
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
+#toast.error, .connect-busy.error { color: #ff6b5e; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* Reader */

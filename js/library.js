@@ -671,7 +671,7 @@ BC.Library = (function () {
     suppressClickUntil = Date.now() + 350;
     if (wasRows) render();
     books.forEach((b, i) => { b.order = i; });
-    BC.DB.putMany('books', books).catch(err => BC.toast('Could not save order: ' + err.message));
+    BC.DB.putMany('books', books).catch(err => BC.toastError('Could not save order: ' + err.message));
   }
 
   return { init, reload, setEditing, forget, openViewMenu };

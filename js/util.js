@@ -1,7 +1,7 @@
 'use strict';
 window.BC = window.BC || {};
 
-BC.VERSION = '2.6';
+BC.VERSION = '2.7';
 
 // Small DOM builder: h('div', {class: 'x', onclick: fn}, child, 'text').
 BC.h = function (tag, props, ...kids) {
@@ -42,8 +42,9 @@ BC.icon = function (name) {
 
 BC.toast = (function () {
   let timer = 0;
-  return function (msg, ms) {
+  return function (msg, ms, isError) {
     const el = document.getElementById('toast');
+    el.classList.toggle('error', !!isError);
     el.textContent = msg;
     el.hidden = false;
     requestAnimationFrame(() => el.classList.add('show'));
@@ -54,6 +55,8 @@ BC.toast = (function () {
     }, ms || 2600);
   };
 })();
+
+BC.toastError = function (msg, ms) { BC.toast(msg, ms || 5000, true); };
 
 // FNV-1a 32-bit, as hex.
 BC.hash = function (str) {

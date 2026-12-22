@@ -32,7 +32,7 @@ BC.App = (function () {
 
     window.addEventListener('popstate', () => { if (readerOpen) closeBook(true); });
 
-    if (!('DecompressionStream' in window)) BC.toast('This browser is too old to open EPUB files (needs iOS 16.4 or later)', 8000);
+    if (!('DecompressionStream' in window)) BC.toastError('This browser is too old to open EPUB files (needs iOS 16.4 or later)', 8000);
 
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       navigator.serviceWorker.register('sw.js').catch(err => console.warn('Offline cache unavailable', err));
@@ -42,7 +42,7 @@ BC.App = (function () {
     catch (err) { console.error(err); }
     let st = { state: 'choose' };
     try { st = await BC.Files.status(); }
-    catch (err) { console.error(err); BC.toast('Could not open storage: ' + err.message, 8000); }
+    catch (err) { console.error(err); BC.toastError('Could not open storage: ' + err.message, 8000); }
     if (st.state === 'ready') await connect('ready', false);
     else showConnect(st);
   }
@@ -63,7 +63,7 @@ BC.App = (function () {
     } catch (err) {
       console.error(err);
       readerOpen = false;
-      BC.toast('Could not open this book: ' + err.message, 5000);
+      BC.toastError('Could not open this book: ' + err.message, 5000);
       return;
     }
     $('library').hidden = true;
@@ -110,7 +110,7 @@ BC.App = (function () {
     if (!downloads.has(id)) {
       downloads.set(id, fetchBook(id).then(() => true, err => {
         console.error(err);
-        BC.toast((err.name === 'QuotaExceededError' ? 'This device is out of space for books' : err.message) + '.', 5000);
+        BC.toastError((err.name === 'QuotaExceededError' ? 'This device is out of space for books' : err.message) + '.', 5000);
         return false;
       }).finally(() => downloads.delete(id)));
     }
@@ -184,7 +184,11 @@ BC.App = (function () {
 
   async function connectServer(address) {
     if ($('connect').hidden) showServerForm();
-    const busy = msg => { $('connect-busy').hidden = false; $('connect-busy').textContent = msg; };
+    const busy = (msg, isError) => {
+      $('connect-busy').hidden = false;
+      $('connect-busy').textContent = msg;
+      $('connect-busy').classList.toggle('error', !!isError);
+    };
     $('btn-connect-server').hidden = $('btn-connect').hidden = $('btn-connect-other').hidden = $('server-form').hidden = true;
     busy('Connecting...');
     const before = BC.Server.address();
@@ -195,7 +199,7 @@ BC.App = (function () {
       console.error(err);
       if (before) await BC.Server.use(before); else await BC.Server.forget();
       showServerForm(address);
-      busy(err.message + '.');
+      busy(err.message + '.', true);
       return;
     }
     await showLibrary();
@@ -209,7 +213,7 @@ BC.App = (function () {
       BC.toast(updated(n), 2400);
     } catch (err) {
       console.error(err);
-      BC.toast(err.message + '.', 5000);
+      BC.toastError(err.message + '.', 5000);
     }
   }
 
@@ -260,6 +264,7 @@ BC.App = (function () {
     const busy = msg => {
       $('connect-busy').hidden = false;
       $('connect-busy').textContent = msg;
+      $('connect-busy').classList.remove('error');
       $('btn-connect').hidden = true;
       $('btn-connect-other').hidden = $('btn-connect-server').hidden = true;
     };
@@ -267,7 +272,7 @@ BC.App = (function () {
       entries = await BC.Files.connect(mode, () => { if (!refreshing) busy('Reading your collection...'); else BC.toast('Reading your collection...', 60000); });
     } catch (err) {
       console.error(err);
-      BC.toast('Could not open that folder: ' + err.message, 6000);
+      BC.toastError('Could not open that folder: ' + err.message, 6000);
       if (!refreshing) showConnect(await BC.Files.status());
       return;
     }
@@ -280,7 +285,7 @@ BC.App = (function () {
       });
     } catch (err) {
       console.error(err);
-      BC.toast('Could not read the collection: ' + err.message, 8000);
+      BC.toastError('Could not read the collection: ' + err.message, 8000);
     }
     changed.forEach(id => BC.Library.forget(id));
     $('connect').hidden = true;
@@ -304,7 +309,7 @@ BC.App = (function () {
       const cover = await BC.shrinkImage(file);
       await BC.DB.put('covers', { id, buf: cover.buf, type: cover.type, custom: true });
     } catch (err) {
-      BC.toast('Could not use that image: ' + err.message);
+      BC.toastError('Could not use that image: ' + err.message);
       return;
     }
     coverUpdated(id, true);
@@ -320,7 +325,7 @@ BC.App = (function () {
       const zip = f && f.remote && !rec.saved ? await BC.Zip.openFile(f) : new BC.Zip(new Uint8Array(await bookData(rec)));
       cover = await BC.Scan.restoreCover(rec, zip);
     }
-    catch (err) { BC.toast('Could not read the cover: ' + err.message); return; }
+    catch (err) { BC.toastError('Could not read the cover: ' + err.message); return; }
     if (cover) await BC.DB.put('covers', { id, buf: cover.buf, type: cover.type });
     else await BC.DB.del('covers', id);
     coverUpdated(id, false);
@@ -367,8 +372,8 @@ BC.App = (function () {
   async function importData(file, onlyId) {
     importFor = null;
     let data;
-    try { data = JSON.parse(await file.text()); } catch (e) { BC.toast('That file is not Bookcase reading data'); return; }
-    if (!data || data.app !== 'bookcase' || !Array.isArray(data.books)) { BC.toast('That file is not Bookcase reading data'); return; }
+    try { data = JSON.parse(await file.text()); } catch (e) { BC.toastError('That file is not Bookcase reading data'); return; }
+    if (!data || data.app !== 'bookcase' || !Array.isArray(data.books)) { BC.toastError('That file is not Bookcase reading data'); return; }
     const key = b => (b.title + '|' + b.author).toLowerCase();
     const findEntry = local => data.books.find(e => e.id === local.id) || data.books.find(e => key(e) === key(local));
 
@@ -380,7 +385,7 @@ BC.App = (function () {
           confirm('This file has reading data for "' + data.books[0].title + '".\n\nApply it to "' + local.title + '"?')) {
         entry = data.books[0];
       }
-      if (!entry) { BC.toast('No reading data for "' + local.title + '" in that file'); return; }
+      if (!entry) { BC.toastError('No reading data for "' + local.title + '" in that file'); return; }
       await mergeEntry(local, entry);
       await BC.Library.reload();
       BC.toast('Reading data merged for "' + local.title + '"');

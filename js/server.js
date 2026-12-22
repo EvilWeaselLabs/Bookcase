@@ -80,7 +80,8 @@ BC.Server = (function () {
   function tidy(text) {
     const t = text.trim();
     let u;
-    try { u = new URL(/^https?:\/\//i.test(t) ? t : 'https://' + t); } catch (e) { throw new Error('That does not look like an address'); }
+    try { u = new URL(/^https?:\/\//i.test(t) ? t : 'https://' + t); } catch (e) { u = null; }
+    if (!u || /\s/.test(t)) throw new Error('That does not look like an address');
     if (u.protocol !== 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(u.hostname)) throw new Error('The address needs to start with https');
     return u.origin + (u.pathname.replace(/\/+$/, '') || '/bookcase');
   }
