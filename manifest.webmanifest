@@ -1,4 +1,5 @@
 {
+  "id": "bookcase",
   "name": "Bookcase",
   "short_name": "Bookcase",
   "description": "An offline EPUB reader.",
