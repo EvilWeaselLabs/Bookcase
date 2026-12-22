@@ -340,14 +340,19 @@ BC.App = (function () {
 
   // Reading data export and import, for moving progress between devices by hand.
 
+  const S = BC.settings;
+  // Settings that travel with the data of the whole collection.
+  const SHARED = ['libView', 'libSize', 'libText', 'scale', 'font', 'align', 'spread', 'flow', 'bg', 'comicSpread'];
+
   async function exportData(onlyId) {
     let books = (await BC.DB.all('books')).sort((a, b) => a.order - b.order);
     if (onlyId) books = books.filter(b => b.id === onlyId);
     const states = new Map((await BC.DB.all('state')).map(s => [s.id, s]));
     const data = {
       app: 'bookcase', version: 1, exported: new Date().toISOString(),
+      settings: onlyId ? undefined : Object.fromEntries(SHARED.map(k => [k, S[k]])),
       books: books.map(b => ({
-        id: b.id, title: b.title, author: b.author, theme: b.theme, order: b.order, state: states.get(b.id) || null
+        id: b.id, title: b.title, author: b.author, theme: b.theme, rtl: b.rtl, order: b.order, place: b.place, state: states.get(b.id) || null
       }))
     };
     const name = onlyId && books[0]
@@ -393,19 +398,48 @@ BC.App = (function () {
     }
 
     let matched = 0;
+    const entries = new Map();
     for (const local of await BC.DB.all('books')) {
       const entry = findEntry(local);
       if (!entry) continue;
       matched++;
+      entries.set(local.id, entry);
       await mergeEntry(local, entry);
     }
+    if (matched) await applyLayout(entries, data);
     await BC.Library.reload();
     BC.toast('Reading data merged for ' + matched + ' of ' + data.books.length + ' books');
   }
 
+  // Takes the settings from the file and puts the books where it has them, in its order; books the file does not know follow after.
+  async function applyLayout(entries, data) {
+    const books = await BC.DB.all('books');
+    const inFile = data.books.some(e => e.place);
+    const theirs = data.settings || {};
+    const news = SHARED.filter(k => typeof theirs[k] === typeof S.defaults[k] && theirs[k] !== S[k]);
+    const own = books.some(x => x.place) || news.some(k => S[k] !== S.defaults[k]);
+    if (own && !confirm('Use the shelf layout and settings from this file?\n\nThey replace the ones on this device.')) return;
+    news.forEach(k => { S[k] = theirs[k]; });
+    S.save();
+    const rank = x => { const e = entries.get(x.id); return e && typeof e.order === 'number' ? e.order : Infinity; };
+    books.sort((a, b) => { const x = rank(a), y = rank(b); return x === y ? a.order - b.order : x - y; });
+    books.forEach((x, i) => {
+      const e = entries.get(x.id);
+      x.order = i;
+      if (e && inFile) { if (e.place) x.place = e.place; else delete x.place; }
+    });
+    await BC.DB.putMany('books', books);
+  }
+
   // Newest position wins; bookmarks from both sides are kept.
   async function mergeEntry(local, entry) {
-    if (entry.theme && entry.theme !== local.theme) { local.theme = entry.theme; await BC.DB.put('books', local); }
+    const theme = entry.theme || local.theme;
+    const rtl = typeof entry.rtl === 'boolean' ? entry.rtl : local.rtl;
+    if (theme !== local.theme || rtl !== local.rtl) {
+      local.theme = theme;
+      if (rtl !== undefined) local.rtl = rtl;
+      await BC.DB.put('books', local);
+    }
     if (!entry.state) return;
     const mine = (await BC.DB.get('state', local.id)) || { id: local.id, position: null, bookmarks: [] };
     const theirs = entry.state;
