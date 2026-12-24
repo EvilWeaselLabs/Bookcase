@@ -36,15 +36,19 @@
 <section id="library" class="view" hidden>
   <div id="lib-backdrop" aria-hidden="true"></div>
   <header class="lib-header">
+    <span id="select-count" class="select-count" aria-live="polite"></span>
     <div class="lib-actions">
       <button id="btn-view" class="icon-btn" data-icon="view" title="Home screen view" aria-label="Home screen view"></button>
       <button id="btn-refresh" class="icon-btn" data-icon="refresh" title="Refresh the collection" aria-label="Refresh the collection"></button>
+      <button id="btn-select-all" class="text-btn">Select all</button>
+      <button id="btn-select" class="text-btn">Select</button>
       <button id="btn-edit" class="text-btn">Edit</button>
       <button id="btn-menu" class="icon-btn" data-icon="dots" title="More" aria-label="More"></button>
       <span id="lib-version" class="lib-version"></span>
     </div>
   </header>
   <p class="edit-hint">Tap a book to choose a new cover. Drag a book to any spot on any shelf. Long-press or right-click a book for more.</p>
+  <p class="select-hint">Tap books to select them. Drag a selected book to move them all. Long-press or right-click one for more.</p>
   <div id="shelves"></div>
   <div id="empty" class="empty" hidden>
     <p class="empty-title">No books found</p>

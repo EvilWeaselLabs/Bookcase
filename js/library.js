@@ -1,6 +1,6 @@
 'use strict';
 
-// Home screen: books in several layouts; tap to open, drag to move, long-press or right-click for a book menu.
+// Home screen: books in several layouts; tap to open, drag to move, long-press or right-click for a book menu; several can be selected and handled together.
 BC.Library = (function () {
   const h = BC.h;
   const S = BC.settings;
@@ -32,6 +32,8 @@ BC.Library = (function () {
   let lastSwapAt = 0;
   let wheelAt = 0;
   let lastArrange = null;
+  let selecting = false;
+  const selected = new Set();
 
   function init() {
     libEl = document.getElementById('library');
@@ -49,11 +51,11 @@ BC.Library = (function () {
     shelvesEl.addEventListener('keydown', e => {
       const node = e.target.closest && e.target.closest('.book');
       if (!node) return;
-      if (e.key === 'Enter') BC.App.openBook(node.dataset.id);
+      if (e.key === 'Enter') activate(node.dataset.id);
       else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
         e.preventDefault();
         const r = node.getBoundingClientRect();
-        bookMenu(node.dataset.id, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+        openMenu(node.dataset.id, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
       }
     });
     shelvesEl.addEventListener('scroll', () => {
@@ -83,6 +85,8 @@ BC.Library = (function () {
       }
       books.forEach(b => coverChecked.add(b.id));
     }
+    for (const id of selected) if (!books.some(b => b.id === id)) selected.delete(id);
+    showCount();
     render();
   }
 
@@ -98,6 +102,50 @@ BC.Library = (function () {
     libEl.classList.toggle('editing', on);
     requestAnimationFrame(measureHead);
     return on;
+  }
+
+  // Selecting several books.
+
+  function setSelecting(on) {
+    selecting = on;
+    selected.clear();
+    libEl.classList.toggle('selecting', on);
+    selectionChanged();
+    requestAnimationFrame(measureHead);
+    return on;
+  }
+
+  // Selects every book, or none when all are selected already.
+  function toggleAll() {
+    const all = selected.size === books.length;
+    selected.clear();
+    if (!all) books.forEach(b => selected.add(b.id));
+    selectionChanged();
+  }
+
+  function toggleSelected(id) {
+    if (!selected.delete(id)) selected.add(id);
+    selectionChanged();
+  }
+
+  function selectionChanged() {
+    showCount();
+    for (const n of shelvesEl.querySelectorAll('.book')) markSelected(n);
+  }
+
+  function markSelected(n) {
+    n.classList.toggle('selected', selected.has(n.dataset.id));
+    if (selecting) n.setAttribute('aria-pressed', selected.has(n.dataset.id));
+    else n.removeAttribute('aria-pressed');
+  }
+
+  function showCount() {
+    document.getElementById('select-count').textContent = selected.size + ' selected';
+    document.getElementById('btn-select-all').textContent = books.length && selected.size === books.length ? 'Select none' : 'Select all';
+  }
+
+  function activate(id) {
+    if (selecting) toggleSelected(id); else BC.App.openBook(id);
   }
 
   // Layout.
@@ -201,7 +249,7 @@ BC.Library = (function () {
     return { cols, cap, span: () => 1, pitch: (inner + gap) / cols, template: 'repeat(' + cols + ', minmax(0, 1fr))', rowH: Math.round(bar * 0.3) };
   }
 
-  // Works out where every book sits; a book being dragged gets its target spot first.
+  // Works out where every book sits; books being dragged go first, side by side from the target spot.
   function arrange(g, drag) {
     const m = mode();
     const key = (r, c) => r * 100000 + c;
@@ -221,26 +269,34 @@ BC.Library = (function () {
       out.set(b.id, { r, c, n, l });
     };
     const saved = [], unsaved = [];
-    let dragged = null;
+    const dragged = drag ? drag.ids.map(id => books.find(b => b.id === id)).filter(Boolean) : [];
     books.forEach((b, i) => {
-      if (drag && b.id === drag.id) dragged = b;
-      else if (b.place && b.place[m]) saved.push({ b, p: b.place[m], i });
+      if (dragged.includes(b)) return;
+      if (b.place && b.place[m]) saved.push({ b, p: b.place[m], i });
       else unsaved.push(b);
     });
-    if (dragged) {
-      place(dragged, drag.r, drag.c, drag.l - 0.5);
-      // A single-book spot that was taken swaps: its book goes where the dragged book came from.
-      const t = out.get(dragged.id);
-      const from = dragged.place && dragged.place[m];
-      if (g.cap === 1 && from) {
-        for (const x of saved) {
-          if (x.p[0] !== t.r) continue;
-          const n = g.span(x.b);
-          if (x.p[1] < t.c + t.n && x.p[1] + n > t.c) x.p = [from[0], from[1], 0];
-        }
+    const byPlace = (x, y) => x.p[0] - y.p[0] || x.p[1] - y.p[1] || (x.p[2] || 0) - (y.p[2] || 0) || x.i - y.i;
+    if (dragged.length) {
+      let r = drag.r, c = drag.c;
+      dragged.forEach((b, i) => {
+        place(b, r, c, drag.l - 0.5 + i / 10000);
+        const v = out.get(b.id);
+        r = v.r;
+        c = g.cap > 1 ? v.c : v.c + v.n;
+      });
+      // Single-book spots that were taken swap: their books go where the dragged books came from.
+      const taken = (r, c, n) => dragged.some(b => { const t = out.get(b.id); return t.r === r && c < t.c + t.n && c + n > t.c; });
+      const from = dragged.map(b => ({ p: b.place && b.place[m], n: g.span(b) })).filter(x => x.p);
+      if (g.cap === 1 && from.length) {
+        const free = from.filter(x => !taken(x.p[0], x.p[1], x.n));
+        const spots = free.length ? free : from;
+        saved.filter(x => taken(x.p[0], x.p[1], g.span(x.b))).sort(byPlace).forEach((x, i) => {
+          const p = spots[Math.min(i, spots.length - 1)].p;
+          x.p = [p[0], p[1], 0];
+        });
       }
     }
-    saved.sort((x, y) => x.p[0] - y.p[0] || x.p[1] - y.p[1] || (x.p[2] || 0) - (y.p[2] || 0) || x.i - y.i);
+    saved.sort(byPlace);
     for (const { b, p } of saved) place(b, p[0], p[1], p[2] || 0);
     let er = 0, ec = 0;
     for (const v of out.values()) {
@@ -262,9 +318,9 @@ BC.Library = (function () {
     shelvesEl.style.setProperty('--cols', g.template);
     shelvesEl.style.setProperty('--row-h', g.rowH + 'px');
     if (mode() === 'shelves') shelvesEl.style.setProperty('--per', g.cols);
-    // While dragging, one spare shelf sits below the last shelf that holds another book.
+    // While dragging, one spare shelf sits below the last shelf that holds a book staying put.
     let rows = 0;
-    for (const [id, v] of pos) if (!drag || id !== drag.id) rows = Math.max(rows, v.r + 1);
+    for (const [id, v] of pos) if (!drag || !drag.ids.includes(id)) rows = Math.max(rows, v.r + 1);
     if (press && press.started) rows++;
     for (const v of pos.values()) rows = Math.max(rows, v.r + 1);
     const shelves = Array.from({ length: Math.max(1, rows) }, () => shelf([]));
@@ -309,6 +365,7 @@ BC.Library = (function () {
       n.style.marginLeft = d.shift + 'px';
     }
     n.classList.toggle('away', isAway(b));
+    markSelected(n);
     const st = states.get(b.id);
     const pct = st && st.position ? st.position.percent || 0 : 0;
     const label = n.querySelector('.pct');
@@ -323,6 +380,7 @@ BC.Library = (function () {
 
   // Shown on a book that is on the media server and not on this device.
   function awayMark() { return h('span', { class: 'away-mark', html: BC.icon('download') }); }
+  function selectMark() { return h('span', { class: 'select-mark', html: BC.icon('check') }); }
   function isAway(b) { return BC.Server.on() && !!b.path && !b.saved; }
   function isOutdated(b) { return BC.Server.on() && !!b.saved && !b.missing && (b.saved.size !== b.size || b.saved.modified !== b.modified); }
 
@@ -335,6 +393,7 @@ BC.Library = (function () {
           h('div', { class: 'gen-title', text: b.title }),
           h('div', { class: 'gen-author', text: b.author || '' })),
       awayMark(),
+      selectMark(),
       removeBtn(b));
   }
 
@@ -363,6 +422,7 @@ BC.Library = (function () {
           h('span', { class: kind + '-title', text: b.title }),
           b.author && h('span', { class: kind + '-author', text: surname(b.author) }),
           awayMark(),
+          selectMark(),
           removeBtn(b)));
     }
     if (m === 'grid') {
@@ -424,7 +484,7 @@ BC.Library = (function () {
     else if (k === (across ? 'ArrowLeft' : 'ArrowUp')) stepSlides(-1);
     else if (k === 'Enter' && !(e.target.closest && e.target.closest('.book'))) {
       const cur = shelvesEl.querySelector('.slide.current');
-      if (cur) BC.App.openBook(cur.dataset.id);
+      if (cur) activate(cur.dataset.id);
     } else return;
     e.preventDefault();
   }
@@ -445,11 +505,40 @@ BC.Library = (function () {
     BC.menu.open(content(), anchor);
   }
 
+  function hasData(id) {
+    const st = states.get(id);
+    return !!(st && (st.position || (st.bookmarks && st.bookmarks.length)));
+  }
+
+  // Opens the menu for the whole selection on a selected book, and for one book otherwise.
+  function openMenu(id, at) {
+    if (selecting && selected.size > 1 && selected.has(id)) selectionMenu(at);
+    else bookMenu(id, at);
+  }
+
+  function selectionMenu(at) {
+    const list = books.filter(b => selected.has(b.id));
+    const item = (label, some, fn, cls) => some.length > 0 &&
+      BC.menuItem(label + (some.length < list.length ? ' (' + some.length + ')' : ''), () => fn(some.map(b => b.id)), cls);
+    const own = list.filter(b => !b.path);
+    BC.menu.open([
+      h('div', { class: 'popover-title', text: list.length + ' books selected' }),
+      item('Download', list.filter(isAway), BC.App.downloadMany),
+      item('Download the newer versions', list.filter(isOutdated), BC.App.downloadMany),
+      item('Remove downloads', list.filter(b => b.saved), BC.App.removeDownloads),
+      item('Restore the original covers', list.filter(b => customIds.has(b.id)), BC.App.restoreCovers),
+      list.some(b => isAway(b) || b.saved || customIds.has(b.id)) && h('div', { class: 'popover-sep' }),
+      item('Export reading data', list, BC.App.exportData),
+      item('Import reading data', list, BC.App.importDataFor),
+      item('Clear reading data', list.filter(b => hasData(b.id)), BC.App.clearMany),
+      own.length > 0 && h('div', { class: 'popover-sep' }),
+      item('Remove from bookcase', own, BC.App.removeBooks, 'warn')
+    ], at);
+  }
+
   function bookMenu(id, at) {
     const b = books.find(x => x.id === id);
     if (!b) return;
-    const st = states.get(id);
-    const hasData = !!(st && (st.position || (st.bookmarks && st.bookmarks.length)));
     const item = BC.menuItem;
     BC.menu.open([
       h('div', { class: 'popover-title', text: b.title }),
@@ -462,7 +551,7 @@ BC.Library = (function () {
       h('div', { class: 'popover-sep' }),
       item('Export reading data', () => BC.App.exportData(id)),
       item('Import reading data', () => BC.App.importDataFor(id)),
-      hasData && item('Clear reading data', () => BC.App.clearData(id)),
+      hasData(id) && item('Clear reading data', () => BC.App.clearData(id)),
       !b.path && h('div', { class: 'popover-sep' }),
       !b.path && item('Remove from bookcase', () => BC.App.removeBook(id), 'warn')
     ], at);
@@ -478,7 +567,7 @@ BC.Library = (function () {
       node.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'center' });
       return;
     }
-    BC.App.openBook(node.dataset.id);
+    activate(node.dataset.id);
   }
 
   function onContextMenu(e) {
@@ -487,7 +576,7 @@ BC.Library = (function () {
     e.preventDefault();
     // Touch long-presses are handled by the press timer.
     if (press && press.type !== 'mouse') return;
-    bookMenu(node.dataset.id, { x: e.clientX, y: e.clientY });
+    openMenu(node.dataset.id, { x: e.clientX, y: e.clientY });
   }
 
   // Press, long-press and drag to reorder.
@@ -534,7 +623,7 @@ BC.Library = (function () {
     cancelPress();
     if (p.armed && !p.moved) {
       suppressClickUntil = Date.now() + 450;
-      bookMenu(p.id, { x: p.x, y: p.y });
+      openMenu(p.id, { x: p.x, y: p.y });
     }
   }
 
@@ -568,17 +657,28 @@ BC.Library = (function () {
         if (v) b.place = Object.assign({}, b.place, { [m]: [v.r, v.c, v.l] });
       }
     }
+    press.ids = selecting && selected.has(press.id) ? inShelfOrder(selected) : [press.id];
     ghost = press.node.cloneNode(true);
+    if (press.ids.length > 1) ghost.append(h('span', { class: 'drag-count', text: String(press.ids.length) }));
     ghost.classList.add('drag-ghost');
     ghost.style.width = r.width + 'px';
     ghost.style.height = r.height + 'px';
     ghost.style.marginLeft = '0';
     document.body.append(ghost);
-    press.node.classList.add('drag-src');
+    dragNodes().forEach(n => n.classList.add('drag-src'));
     document.body.classList.add('dragging');
     positionGhost();
     scrollRaf = requestAnimationFrame(autoScroll);
   }
+
+  function inShelfOrder(ids) {
+    const list = books.filter(b => ids.has(b.id)).map(b => b.id);
+    if (!isRows() || !lastArrange) return list;
+    const pos = lastArrange.pos;
+    return list.sort((x, y) => { const a = pos.get(x), b = pos.get(y); return a.r - b.r || a.c - b.c || a.l - b.l; });
+  }
+
+  function dragNodes() { return press.ids.map(id => nodes.get(mode() + '|' + id)).filter(Boolean); }
 
   function positionGhost() {
     ghost.style.transform = 'translate3d(' + (press.lx - press.offX) + 'px,' + (press.ly - press.offY) + 'px,0) scale(1.05) rotate(-2deg)';
@@ -630,14 +730,14 @@ BC.Library = (function () {
     if (mode() === 'stacks') {
       const pile = Array.from(shelves[r].querySelectorAll('.pile')).find(p => parseInt(p.style.gridColumn, 10) - 1 === c);
       if (pile) for (const b of pile.querySelectorAll('.book')) {
-        if (b === press.node) continue;
+        if (press.ids.includes(b.dataset.id)) continue;
         const br = b.getBoundingClientRect();
         if (br.top + br.height / 2 < press.ly) l++;
       }
     }
     const t = press.target;
     if (t && t.r === r && t.c === c && t.l === l) return;
-    press.target = { id: press.id, r, c, l };
+    press.target = { ids: press.ids, r, c, l };
     render();
   }
 
@@ -655,7 +755,7 @@ BC.Library = (function () {
     cancelAnimationFrame(scrollRaf);
     if (ghost) ghost.remove();
     ghost = null;
-    press.node.classList.remove('drag-src');
+    dragNodes().concat(press.node).forEach(n => n.classList.remove('drag-src'));
     document.body.classList.remove('dragging');
     if (isRows() && press.target) {
       const m = mode();
@@ -674,5 +774,5 @@ BC.Library = (function () {
     BC.DB.putMany('books', books).catch(err => BC.toastError('Could not save order: ' + err.message));
   }
 
-  return { init, reload, setEditing, forget, openViewMenu };
+  return { init, reload, setEditing, setSelecting, toggleAll, forget, openViewMenu };
 })();

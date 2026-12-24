@@ -5,6 +5,7 @@ BC.App = (function () {
   let readerOpen = false;
   let libScroll = 0;
   let editing = false;
+  let selecting = false;
   let coverFor = null;
   let importFor = null;
   let wanted = null;
@@ -25,6 +26,11 @@ BC.App = (function () {
       editing = BC.Library.setEditing(!editing);
       $('btn-edit').textContent = editing ? 'Done' : 'Edit';
     };
+    $('btn-select').onclick = () => {
+      selecting = BC.Library.setSelecting(!selecting);
+      $('btn-select').textContent = selecting ? 'Done' : 'Select';
+    };
+    $('btn-select-all').onclick = () => BC.Library.toggleAll();
     $('btn-view').onclick = () => BC.Library.openViewMenu($('btn-view'));
     $('btn-menu').onclick = () => openMainMenu();
     $('cover-input').onchange = e => { if (e.target.files[0]) setCover(coverFor, e.target.files[0]); e.target.value = ''; };
@@ -90,6 +96,15 @@ BC.App = (function () {
     BC.toast('Removed "' + rec.title + '"');
   }
 
+  async function removeBooks(ids) {
+    if (!confirm('Remove ' + count(ids.length) + ' from your bookcase?\n\nThis deletes the copies stored in the app and their reading data. To keep them, put the books in your collection folder and tap Refresh first.')) return;
+    for (const id of ids) await BC.DB.removeBook(id);
+    await BC.Library.reload();
+    BC.toast('Removed ' + count(ids.length));
+  }
+
+  function count(n, kind) { return n + (kind ? ' ' + kind : '') + (n === 1 ? ' book' : ' books'); }
+
   // A book's bytes: from the collection folder, or from the copy stored on this device.
   async function bookData(rec) {
     const f = BC.Files.file(rec);
@@ -102,6 +117,7 @@ BC.App = (function () {
   // Downloads from the media server.
 
   const downloads = new Map();
+  let outOfSpace = false;
 
   async function onDevice(id) { return !BC.Server.on() || BC.DB.has('files', id); }
 
@@ -110,11 +126,24 @@ BC.App = (function () {
     if (!downloads.has(id)) {
       downloads.set(id, fetchBook(id).then(() => true, err => {
         console.error(err);
-        BC.toastError((err.name === 'QuotaExceededError' ? 'This device is out of space for books' : err.message) + '.', 5000);
+        outOfSpace = err.name === 'QuotaExceededError';
+        BC.toastError((outOfSpace ? 'This device is out of space for books' : err.message) + '.', 5000);
         return false;
       }).finally(() => downloads.delete(id)));
     }
     return downloads.get(id);
+  }
+
+  // Downloads one book after another, stopping when the server is gone or the device is full.
+  async function downloadMany(ids) {
+    let done = 0;
+    outOfSpace = false;
+    for (const id of ids) {
+      if (await download(id)) done++;
+      else if (outOfSpace || !BC.Server.isReachable()) return;
+    }
+    if (done === ids.length) BC.toast('Downloaded ' + count(done));
+    else BC.toastError('Downloaded ' + done + ' of ' + count(ids.length) + '.', 5000);
   }
 
   async function fetchBook(id) {
@@ -149,16 +178,15 @@ BC.App = (function () {
     BC.toast('Removed the download of "' + rec.title + '"');
   }
 
-  // Removes every download, asking separately about books that are no longer on the media server.
-  async function removeAllDownloads() {
-    const saved = (await BC.DB.all('books')).filter(b => b.saved);
+  // Removes the downloads of the given books, or of every book, asking separately about books that are no longer on the media server.
+  async function removeDownloads(ids) {
+    const saved = (await BC.DB.all('books')).filter(b => b.saved && (!ids || ids.includes(b.id)));
     if (!saved.length) { BC.toast('No downloaded books on this device'); return; }
-    const count = n => n + (n === 1 ? ' downloaded book' : ' downloaded books');
     const onServer = saved.filter(b => !b.missing);
     const onlyHere = saved.filter(b => b.missing);
-    if (onServer.length && !confirm('Remove ' + count(onServer.length) + ' from this device?\n\nThe shelf and your reading data stay, and you can download the books again.')) return;
+    if (onServer.length && !confirm('Remove ' + count(onServer.length, 'downloaded') + ' from this device?\n\nThe shelf and your reading data stay, and you can download the books again.')) return;
     const remove = onServer.slice();
-    if (onlyHere.length && confirm(count(onlyHere.length) + (onlyHere.length === 1 ? ' is' : ' are') + ' no longer on your media server:\n\n' + onlyHere.map(b => b.title).join('\n') + '\n\nRemove the only copy on this device too?')) remove.push(...onlyHere);
+    if (onlyHere.length && confirm(count(onlyHere.length, 'downloaded') + (onlyHere.length === 1 ? ' is' : ' are') + ' no longer on your media server:\n\n' + onlyHere.map(b => b.title).join('\n') + '\n\nRemove the only copy on this device too?')) remove.push(...onlyHere);
     if (!remove.length) return;
     for (const { id } of remove) {
       await BC.DB.del('files', id);
@@ -166,7 +194,7 @@ BC.App = (function () {
       if (rec) await BC.DB.put('books', Object.assign(rec, { saved: null }));
     }
     await BC.Library.reload();
-    BC.toast('Removed ' + count(remove.length));
+    BC.toast('Removed ' + count(remove.length, 'downloaded'));
   }
 
   // Connecting the media server.
@@ -337,19 +365,30 @@ BC.App = (function () {
   }
 
   async function restoreCover(id) {
+    try { await originalCover(id); }
+    catch (err) { BC.toastError('Could not read the cover: ' + err.message); return; }
+    BC.toast('Original cover restored');
+  }
+
+  async function restoreCovers(ids) {
+    let done = 0;
+    for (const id of ids) {
+      try { await originalCover(id); done++; }
+      catch (err) { console.error(err); }
+    }
+    if (done === ids.length) BC.toast('Original covers restored for ' + count(done));
+    else BC.toastError('Original covers restored for ' + done + ' of ' + count(ids.length) + '.', 5000);
+  }
+
+  async function originalCover(id) {
     const rec = await BC.DB.get('books', id);
     if (!rec) return;
-    let cover;
-    try {
-      const f = BC.Files.file(rec);
-      const zip = f && f.remote && !rec.saved ? await BC.Zip.openFile(f) : new BC.Zip(new Uint8Array(await bookData(rec)));
-      cover = await BC.Scan.restoreCover(rec, zip);
-    }
-    catch (err) { BC.toastError('Could not read the cover: ' + err.message); return; }
+    const f = BC.Files.file(rec);
+    const zip = f && f.remote && !rec.saved ? await BC.Zip.openFile(f) : new BC.Zip(new Uint8Array(await bookData(rec)));
+    const cover = await BC.Scan.restoreCover(rec, zip);
     if (cover) await BC.DB.put('covers', { id, buf: cover.buf, type: cover.type });
     else await BC.DB.del('covers', id);
     coverUpdated(id, false);
-    BC.toast('Original cover restored');
   }
 
   function coverUpdated(id, custom) {
@@ -364,18 +403,19 @@ BC.App = (function () {
   // Settings that travel with the data of the whole collection.
   const SHARED = ['libView', 'libSize', 'libText', 'scale', 'font', 'align', 'spread', 'flow', 'bg', 'comicSpread'];
 
-  async function exportData(onlyId) {
+  // Exports the reading data of one book, a list of books, or everything.
+  async function exportData(only) {
     let books = (await BC.DB.all('books')).sort((a, b) => a.order - b.order);
-    if (onlyId) books = books.filter(b => b.id === onlyId);
+    if (only) books = books.filter(b => [].concat(only).includes(b.id));
     const states = new Map((await BC.DB.all('state')).map(s => [s.id, s]));
     const data = {
       app: 'bookcase', version: 1, exported: new Date().toISOString(),
-      settings: onlyId ? undefined : Object.fromEntries(SHARED.map(k => [k, S[k]])),
+      settings: only ? undefined : Object.fromEntries(SHARED.map(k => [k, S[k]])),
       books: books.map(b => ({
         id: b.id, title: b.title, author: b.author, theme: b.theme, rtl: b.rtl, order: b.order, place: b.place, state: states.get(b.id) || null
       }))
     };
-    const name = onlyId && books[0]
+    const name = Array.isArray(only) ? books.length + '-books' : only && books[0]
       ? books[0].title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'book'
       : 'all';
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
@@ -388,13 +428,14 @@ BC.App = (function () {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
-  function importDataFor(id) {
-    importFor = id || null;
+  function importDataFor(only) {
+    importFor = only || null;
     $('data-input').click();
   }
 
-  // Merges a file of reading data; with onlyId, only that book is touched.
-  async function importData(file, onlyId) {
+  // Merges a file of reading data; with one id or a list of ids, only those books are touched.
+  async function importData(file, only) {
+    const onlyId = Array.isArray(only) ? null : only;
     importFor = null;
     let data;
     try { data = JSON.parse(await file.text()); } catch (e) { BC.toastError('That file is not Bookcase reading data'); return; }
@@ -420,15 +461,16 @@ BC.App = (function () {
     let matched = 0;
     const entries = new Map();
     for (const local of await BC.DB.all('books')) {
+      if (only && !only.includes(local.id)) continue;
       const entry = findEntry(local);
       if (!entry) continue;
       matched++;
       entries.set(local.id, entry);
       await mergeEntry(local, entry);
     }
-    if (matched) await applyLayout(entries, data);
+    if (matched && !only) await applyLayout(entries, data);
     await BC.Library.reload();
-    BC.toast('Reading data merged for ' + matched + ' of ' + data.books.length + ' books');
+    BC.toast('Reading data merged for ' + matched + ' of ' + (only || data.books).length + ' books');
   }
 
   // Takes the settings from the file and puts the books where it has them, in its order; books the file does not know follow after.
@@ -480,6 +522,13 @@ BC.App = (function () {
     BC.toast('Reading data cleared for "' + rec.title + '"');
   }
 
+  async function clearMany(ids) {
+    if (!confirm('Clear bookmarks and reading position for ' + count(ids.length) + '?')) return;
+    for (const id of ids) await BC.DB.del('state', id);
+    await BC.Library.reload();
+    BC.toast('Reading data cleared for ' + count(ids.length));
+  }
+
   function openMainMenu() {
     const info = BC.h('div', { class: 'popover-info', text: 'Bookcase ' + BC.VERSION + '.' });
     const el = BC.menu.open([
@@ -487,7 +536,7 @@ BC.App = (function () {
       BC.menuItem('Import all reading data', () => importDataFor(null)),
       BC.h('div', { class: 'popover-sep' }),
       BC.Server.on()
-        ? [BC.menuItem('Remove all downloads', () => removeAllDownloads()), BC.menuItem('Change media server', () => showServerForm()), BC.menuItem('Use a books folder instead', () => useFolder())]
+        ? [BC.menuItem('Remove all downloads', () => removeDownloads()), BC.menuItem('Change media server', () => showServerForm()), BC.menuItem('Use a books folder instead', () => useFolder())]
         : [BC.Files.canKeep && BC.menuItem('Choose a different books folder', () => connect('choose', true)), BC.menuItem('Use a media server', () => showServerForm())],
       info
     ], $('btn-menu'));
@@ -506,5 +555,8 @@ BC.App = (function () {
 
   document.addEventListener('DOMContentLoaded', start);
 
-  return { openBook, closeBook, removeBook, bookData, download, removeDownload, pickCover, restoreCover, exportData, importDataFor, clearData };
+  return {
+    openBook, closeBook, removeBook, removeBooks, bookData, download, downloadMany, removeDownload, removeDownloads,
+    pickCover, restoreCover, restoreCovers, exportData, importDataFor, clearData, clearMany
+  };
 })();
