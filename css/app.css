@@ -147,10 +147,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .select-mark {
   display: none; position: absolute; top: 5px; right: 5px; z-index: 3;
   width: 24px; height: 24px; border-radius: 50%; align-items: center; justify-content: center;
-  background: #2f7cf6; color: #fff; border: 1.5px solid #fff; pointer-events: none;
+  color: #fff; border: 1.5px solid #fff; box-shadow: 0 0 4px rgba(0, 0, 0, 0.6), inset 0 0 4px rgba(0, 0, 0, 0.4); pointer-events: none;
 }
-.select-mark svg { width: 14px; height: 14px; }
-.selecting .selected .select-mark { display: flex; }
+.select-mark svg { display: none; width: 14px; height: 14px; }
+.selecting .select-mark { display: flex; }
+.selecting .selected .select-mark { background: #2f7cf6; }
+.selecting .selected .select-mark svg { display: block; }
 .selecting .selected .cover, .selecting .selected .spine-body, .selecting .selected .lying-body { box-shadow: 0 0 0 3px #2f7cf6; }
 
 .remove svg { width: 16px; height: 16px; }
@@ -199,6 +201,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .lying .remove { top: 50%; right: 4px; transform: translateY(-50%); }
 .spine .select-mark, .lying .select-mark { width: 16px; height: 16px; top: 3px; right: 50%; transform: translateX(50%); border-width: 1px; }
 .lying .select-mark { top: 50%; right: 4px; transform: translateY(-50%); }
+/* Room for the circle beside the title */
+.selecting .spine-body { padding-top: 25px; }
+.selecting .spine-title { max-height: calc(var(--h) - 71px); }
+.selecting .lying-body { padding-right: 26px; }
 .spine .select-mark svg, .lying .select-mark svg { width: 10px; height: 10px; }
 .spine .away-mark, .lying .away-mark { position: relative; right: auto; bottom: auto; flex: none; width: 16px; height: 16px; margin: 4px 0 0; }
 .lying .away-mark { margin: 0; }
