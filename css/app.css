@@ -347,7 +347,7 @@ body.drop-hover #library { outline: 1px dashed var(--muted); outline-offset: -10
 #reader {
   position: fixed; inset: 0; z-index: 20;
   background: var(--bg); color: var(--fg);
-  overflow: hidden;
+  clip-path: inset(0);
   touch-action: none;
   user-select: none; -webkit-user-select: none;
 }
@@ -375,7 +375,8 @@ body.drop-hover #library { outline: 1px dashed var(--muted); outline-offset: -10
   bottom: calc(var(--safe-b) + 30px);
   left: 50%; transform: translateX(-50%);
   width: var(--frame-w, 90vw);
-  overflow: hidden;
+  /* With overflow: hidden, iOS hides the selection and its menu in a paragraph that starts on an earlier page. */
+  clip-path: inset(0);
 }
 #page-content {
   height: 100%;

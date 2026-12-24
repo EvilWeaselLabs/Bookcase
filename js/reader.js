@@ -51,9 +51,7 @@ BC.Reader = (function () {
       if (isComic() && cur.zoom.s > 1 && e.pointerType === 'mouse' && el.comicStage.contains(e.target)) pan = { x: e.clientX, y: e.clientY, zx: cur.zoom.x, zy: cur.zoom.y };
     }, true);
     el.pageFrame.addEventListener('scroll', () => {
-      // Selecting past the page edge must not scroll the hidden columns into view.
-      if (!isFlow()) { if (el.pageFrame.scrollLeft || el.pageFrame.scrollTop) el.pageFrame.scrollLeft = el.pageFrame.scrollTop = 0; return; }
-      if (scrollRaf) return;
+      if (!isFlow() || scrollRaf) return;
       scrollRaf = setTimeout(() => { scrollRaf = 0; onFlowScroll(); }, 60);
     }, { passive: true });
     document.addEventListener('keydown', onKey);
