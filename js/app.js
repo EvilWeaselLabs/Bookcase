@@ -149,6 +149,26 @@ BC.App = (function () {
     BC.toast('Removed the download of "' + rec.title + '"');
   }
 
+  // Removes every download, asking separately about books that are no longer on the media server.
+  async function removeAllDownloads() {
+    const saved = (await BC.DB.all('books')).filter(b => b.saved);
+    if (!saved.length) { BC.toast('No downloaded books on this device'); return; }
+    const count = n => n + (n === 1 ? ' downloaded book' : ' downloaded books');
+    const onServer = saved.filter(b => !b.missing);
+    const onlyHere = saved.filter(b => b.missing);
+    if (onServer.length && !confirm('Remove ' + count(onServer.length) + ' from this device?\n\nThe shelf and your reading data stay, and you can download the books again.')) return;
+    const remove = onServer.slice();
+    if (onlyHere.length && confirm(count(onlyHere.length) + (onlyHere.length === 1 ? ' is' : ' are') + ' no longer on your media server:\n\n' + onlyHere.map(b => b.title).join('\n') + '\n\nRemove the only copy on this device too?')) remove.push(...onlyHere);
+    if (!remove.length) return;
+    for (const { id } of remove) {
+      await BC.DB.del('files', id);
+      const rec = await BC.DB.get('books', id);
+      if (rec) await BC.DB.put('books', Object.assign(rec, { saved: null }));
+    }
+    await BC.Library.reload();
+    BC.toast('Removed ' + count(remove.length));
+  }
+
   // Connecting the media server.
 
   let syncing = null;
@@ -467,7 +487,7 @@ BC.App = (function () {
       BC.menuItem('Import all reading data', () => importDataFor(null)),
       BC.h('div', { class: 'popover-sep' }),
       BC.Server.on()
-        ? [BC.menuItem('Change media server', () => showServerForm()), BC.menuItem('Use a books folder instead', () => useFolder())]
+        ? [BC.menuItem('Remove all downloads', () => removeAllDownloads()), BC.menuItem('Change media server', () => showServerForm()), BC.menuItem('Use a books folder instead', () => useFolder())]
         : [BC.Files.canKeep && BC.menuItem('Choose a different books folder', () => connect('choose', true)), BC.menuItem('Use a media server', () => showServerForm())],
       info
     ], $('btn-menu'));
